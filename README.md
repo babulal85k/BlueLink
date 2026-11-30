@@ -121,6 +121,7 @@ Output: `app/build/outputs/bundle/release/app-release.aab`
 - **Babu Lal Mandal**
 - Email: [madhukarbabulal5@gmail.com](mailto:madhukarbabulal5@gmail.com)
 - GitHub: [@babulal85k](https://github.com/babulal85k)
+- **Privacy Policy**: [PRIVACY_POLICY.md](https://github.com/babulal85k/BlueLink/blob/main/PRIVACY_POLICY.md)
 
 ---
 
