@@ -4,7 +4,7 @@
 - **Application Name**: BlueLink
 - **Package Name**: `com.bluelink.voice`
 - **Developer**: Babu Lal Mandal (`madhukarbabulal5@gmail.com`)
-- **Version**: 1.2 (Version Code 2)
+- **Version**: 1.3 (Version Code 3)
 - **Target SDK**: 36 (Android 16 / Latest)
 - **Min SDK**: 29 (Android 10)
 - **Production Artifact**: Android App Bundle (`app/build/outputs/bundle/release/app-release.aab` — 3.29 MB)
