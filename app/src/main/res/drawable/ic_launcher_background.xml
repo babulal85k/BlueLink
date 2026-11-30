@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep Midnight Gradient Base -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="10"
+                android:startY="10"
+                android:endX="98"
+                android:endY="98"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#0F172A" />
+                <item android:offset="0.5" android:color="#0A1128" />
+                <item android:offset="1.0" android:color="#020617" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Radial Glow -->
+    <path android:pathData="M54,54m-42,0a42,42 0,1,1 84,0a42,42 0,1,1 -84,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="54"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#330284C7" />
+                <item android:offset="0.6" android:color="#1A0284C7" />
+                <item android:offset="1.0" android:color="#00000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Radar / Audio Wave Rings -->
+    <path
+        android:pathData="M54,54m-38,0a38,38 0,1,1 76,0a38,38 0,1,1 -76,0"
+        android:strokeWidth="0.8"
+        android:strokeColor="#1E38BDF8"
+        android:fillColor="#00000000" />
+
+    <path
+        android:pathData="M54,54m-28,0a28,28 0,1,1 56,0a28,28 0,1,1 -56,0"
+        android:strokeWidth="1.0"
+        android:strokeColor="#2E38BDF8"
+        android:fillColor="#00000000" />
+
+</vector>
