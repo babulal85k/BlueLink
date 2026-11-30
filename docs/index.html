@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - BlueLink Voice</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --accent: #38bdf8;
+            --accent-green: #10b981;
+            --border: #334155;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+        .header {
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 24px;
+            margin-bottom: 32px;
+        }
+        .badge {
+            display: inline-block;
+            background-color: rgba(16, 185, 129, 0.15);
+            color: var(--accent-green);
+            font-weight: 600;
+            font-size: 0.85rem;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            margin-bottom: 12px;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+        h1 {
+            font-size: 2rem;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+        .date {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+        h2 {
+            font-size: 1.3rem;
+            color: var(--accent);
+            margin: 28px 0 12px 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        p, li {
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            font-size: 1rem;
+        }
+        ul {
+            padding-left: 24px;
+            margin-bottom: 16px;
+        }
+        strong {
+            color: var(--text-primary);
+        }
+        .highlight-box {
+            background-color: rgba(56, 189, 248, 0.08);
+            border-left: 4px solid var(--accent);
+            padding: 16px;
+            border-radius: 0 8px 8px 0;
+            margin: 20px 0;
+        }
+        .footer {
+            border-top: 1px solid var(--border);
+            padding-top: 24px;
+            margin-top: 36px;
+            text-align: center;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+        a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <span class="badge">100% Offline • Zero Data Collection</span>
+            <h1>Privacy Policy for BlueLink Voice</h1>
+            <p class="date">Last updated: November 30, 2026</p>
+        </div>
+
+        <div class="highlight-box">
+            <strong>Key Privacy Guarantee:</strong> BlueLink Voice operates 100% offline via direct device-to-device Bluetooth Classic RFCOMM. It does not collect, transmit, store, or sell any personal data, voice recordings, or device identifiers. There are zero cloud servers, zero analytics trackers, and zero advertisements.
+        </div>
+
+        <h2>1. Overview</h2>
+        <p><strong>BlueLink Voice</strong> ("the Application", "we", "us", or "our") is developed and maintained by <strong>Babu Lal Mandal</strong> ("Developer"). This Privacy Policy applies to the BlueLink Voice mobile application distributed on Google Play.</p>
+
+        <h2>2. Information Collection and Use</h2>
+        <p>We do not collect any personal information or sensitive user data. The Application is architected to function entirely peer-to-peer without internet connectivity.</p>
+        <ul>
+            <li><strong>No Cloud Servers:</strong> The application does not communicate with any external backend or cloud infrastructure.</li>
+            <li><strong>No User Account:</strong> No registration, login, email address, or phone number is required or stored.</li>
+            <li><strong>No Analytics or Tracking:</strong> The application contains no advertising SDKs, no behavioral tracking tools, and no telemetry libraries.</li>
+        </ul>
+
+        <h2>3. Device Permissions and Usage</h2>
+        <p>The Application requests the following Android runtime permissions exclusively to provide real-time voice communication:</p>
+
+        <p><strong>A. Microphone (<code>RECORD_AUDIO</code>)</strong><br>
+        Used exclusively to capture voice audio during active phone calls or while holding the Push-to-Talk button. Audio is encoded in memory in 20ms frames using the open-source Concentus Opus codec, encrypted via AES-256-GCM, and streamed directly over Bluetooth. Audio is <strong>never recorded to disk, never cached, and never uploaded to any server</strong>.</p>
+
+        <p><strong>B. Bluetooth & Nearby Devices (<code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_CONNECT</code>, <code>BLUETOOTH_ADVERTISE</code>)</strong><br>
+        Used solely to discover and connect with nearby devices for voice calling. We strongly declare via <code>android:usesPermissionFlags="neverForLocation"</code> that Bluetooth scanning is never used to determine or infer physical location.</p>
+
+        <p><strong>C. Foreground Service (<code>FOREGROUND_SERVICE_MICROPHONE</code>, <code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code>)</strong><br>
+        Required to maintain active Bluetooth RFCOMM sockets and continuous voice calling if you switch apps, lock your phone, or hold the device to your ear.</p>
+
+        <h2>4. Data Security and Encryption</h2>
+        <p>All peer-to-peer communications are secured with authenticated end-to-end encryption:</p>
+        <ul>
+            <li><strong>Key Agreement:</strong> Ephemeral Elliptic Curve Diffie-Hellman (ECDH over NIST P-256) derives fresh session keys for every call.</li>
+            <li><strong>Cipher:</strong> Authenticated AES-256-GCM with Additional Authenticated Data (AAD) bound to the packet headers.</li>
+            <li><strong>Anti-Replay Protection:</strong> 64-packet sliding window bitmask filter.</li>
+            <li><strong>Mutual Verification:</strong> Short Authentication String (SAS) 6-digit verbal code and 32-hex fingerprint.</li>
+            <li><strong>Zeroization:</strong> All cryptographic keys are permanently overwritten with zeros in memory when a call terminates.</li>
+        </ul>
+
+        <h2>5. Children's Privacy</h2>
+        <p>The Application does not collect or solicit personal information from anyone, including children under the age of 13. It complies with COPPA and global privacy regulations by collecting zero data.</p>
+
+        <h2>6. Developer Contact Information</h2>
+        <p>If you have any questions or concerns regarding this Privacy Policy or BlueLink Voice, please contact:</p>
+        <p>
+            <strong>Developer:</strong> Babu Lal Mandal<br>
+            <strong>Email:</strong> <a href="mailto:madhukarbabulal5@gmail.com">madhukarbabulal5@gmail.com</a><br>
+            <strong>GitHub:</strong> <a href="https://github.com/babulal85k/BlueLink" target="_blank" rel="noopener">https://github.com/babulal85k/BlueLink</a>
+        </p>
+
+        <div class="footer">
+            &copy; 2026 Babu Lal Mandal. All rights reserved.
+        </div>
+    </div>
+</body>
+</html>
