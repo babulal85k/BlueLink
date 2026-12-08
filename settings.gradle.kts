@@ -32,4 +32,6 @@ plugins {
 
 rootProject.name = "BlueLink"
 
+include(":core")
 include(":app")
+include(":wear")

@@ -234,6 +234,7 @@ fun NearbyDevicesScreen(
                     device = device,
                     onConnectClick = { viewModel.connectDevice(device) },
                     onCallClick = { viewModel.startCall(device) },
+                    onVideoCallClick = { viewModel.startVideoCall(device) },
                     onPairClick = { viewModel.pairDevice(device) }
                 )
             }

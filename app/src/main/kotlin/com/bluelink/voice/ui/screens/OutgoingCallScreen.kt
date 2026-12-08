@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -80,7 +81,7 @@ fun OutgoingCallScreen(
                 modifier = Modifier.padding(top = 40.dp)
             ) {
                 Text(
-                    text = "CALLING...",
+                    text = if (callState.isVideoCall) "VIDEO CALLING..." else "CALLING...",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF38BDF8),
                     letterSpacing = 2.sp,
@@ -105,7 +106,11 @@ fun OutgoingCallScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Ringing remote phone via Bluetooth RFCOMM...",
+                    text = if (callState.isVideoCall) {
+                        "Starting encrypted Bluetooth video & audio..."
+                    } else {
+                        "Ringing remote phone via Bluetooth RFCOMM..."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp
@@ -123,7 +128,7 @@ fun OutgoingCallScreen(
                     .border(3.dp, Color(0xFF38BDF8), CircleShape)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Person,
+                    imageVector = if (callState.isVideoCall) Icons.Default.Videocam else Icons.Default.Person,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(80.dp)

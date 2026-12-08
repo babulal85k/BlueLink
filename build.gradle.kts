@@ -1,36 +1,37 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 plugins {
   alias(libs.plugins.android.application) apply false
+  alias(libs.plugins.android.library) apply false
   alias(libs.plugins.compose.compiler) apply false
   alias(libs.plugins.kotlin.serialization) apply false
 }
 
 tasks.register("assembleDebug") {
-  description = "Assembles debug build for the application"
+  description = "Assembles debug builds for mobile and Wear OS"
   group = "build"
-  dependsOn(":app:assembleDebug")
+  dependsOn(":app:assembleDebug", ":wear:assembleDebug")
 }
 
 tasks.register("assembleRelease") {
-  description = "Assembles release build for the application"
+  description = "Assembles release builds for mobile and Wear OS"
   group = "build"
-  dependsOn(":app:assembleRelease")
+  dependsOn(":app:assembleRelease", ":wear:assembleRelease")
 }
 
 tasks.register("assemble") {
-  description = "Assembles all builds for the application"
+  description = "Assembles all builds for mobile and Wear OS"
   group = "build"
-  dependsOn(":app:assemble")
+  dependsOn(":app:assemble", ":wear:assemble")
 }
 
 tasks.register("bundleRelease") {
-  description = "Bundles release Android App Bundle (AAB) for Play Store"
+  description = "Bundles release Android App Bundles (AAB) for Play Store"
   group = "build"
-  dependsOn(":app:bundleRelease")
+  dependsOn(":app:bundleRelease", ":wear:bundleRelease")
 }
 
 tasks.register("bundle") {
-  description = "Bundles all AAB artifacts for the application"
+  description = "Bundles all AAB artifacts for mobile and Wear OS"
   group = "build"
-  dependsOn(":app:bundle")
+  dependsOn(":app:bundle", ":wear:bundle")
 }

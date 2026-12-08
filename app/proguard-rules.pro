@@ -21,3 +21,8 @@
 
 # Keep foreground service
 -keep class com.bluelink.voice.service.VoiceCallService { *; }
+
+# MapLibre Native (OpenGL ES)
+-dontwarn org.maplibre.**
+-keep class org.maplibre.android.** { *; }
+-keep class org.maplibre.geojson.** { *; }

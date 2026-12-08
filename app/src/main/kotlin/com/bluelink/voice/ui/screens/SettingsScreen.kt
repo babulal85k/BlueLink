@@ -1,9 +1,12 @@
 package com.bluelink.voice.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +71,7 @@ fun SettingsScreen(
 ) {
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val authorizedDevices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var autoReconnectEnabled by remember { mutableStateOf(true) }
     var selectedBitrate by remember { mutableStateOf("20 kbps") }
@@ -350,7 +355,7 @@ fun SettingsScreen(
                     )
 
                     Text(
-                        text = "Version 1.3 (Build 3)",
+                        text = "Version 2.0 (Build 4)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
@@ -453,10 +458,20 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Privacy Policy link
+                    // Privacy Policy clickable link
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/babulal85k/BlueLink/blob/main/PRIVACY_POLICY.md")
+                                )
+                                runCatching { context.startActivity(intent) }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Security,
@@ -466,7 +481,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Privacy Policy: 100% Offline • Zero Data Collection",
+                            text = "Privacy Policy: 100% Offline • View Policy",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF10B981),
                             fontWeight = FontWeight.SemiBold,

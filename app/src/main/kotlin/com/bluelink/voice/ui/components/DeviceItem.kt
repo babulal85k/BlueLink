@@ -16,12 +16,15 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,7 +45,8 @@ fun DeviceItem(
     onCallClick: () -> Unit,
     onConnectClick: () -> Unit,
     onPairClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onVideoCallClick: (() -> Unit)? = null
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -141,6 +145,23 @@ fun DeviceItem(
                         contentPadding = ButtonDefaults.TextButtonContentPadding
                     ) {
                         Text("Connect", fontSize = 12.sp)
+                    }
+                }
+
+                if (onVideoCallClick != null) {
+                    IconButton(
+                        onClick = onVideoCallClick,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = Color(0xFF0284C7),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Videocam,
+                            contentDescription = "Video Call",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 

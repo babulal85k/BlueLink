@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.common.CallState
 import com.bluelink.voice.permissions.PermissionManager
 import com.bluelink.voice.ui.screens.ActiveCallScreen
@@ -24,15 +28,22 @@ import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModelFactory
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(
+    openFindOnLaunch: Boolean = false,
+    onFindLaunchConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
-    val app = context.applicationContext as BlueLinkApp
+    val app = context.applicationContext as BlueLinkAppProvider
     val viewModel: VoiceCallViewModel = viewModel(factory = VoiceCallViewModelFactory(app))
 
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val callStats by viewModel.callStatistics.collectAsStateWithLifecycle()
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val pttState by viewModel.pttState.collectAsStateWithLifecycle()
+
+    var showFindDuringCall by remember { mutableStateOf(false) }
+    var requestedTab by remember { mutableStateOf<Int?>(null) }
+    var openChatRequested by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -47,25 +58,73 @@ fun MainNavigation() {
         }
     }
 
+    LaunchedEffect(openFindOnLaunch) {
+        if (openFindOnLaunch) {
+            requestedTab = 1
+            if (callState is CallState.InCall) {
+                showFindDuringCall = true
+            }
+            onFindLaunchConsumed()
+        }
+    }
+
+    LaunchedEffect(callState) {
+        val activity = context as? MainActivity
+        activity?.updateLockScreenVisibility(callState is CallState.Incoming || callState is CallState.InCall)
+        if (callState !is CallState.InCall) {
+            showFindDuringCall = false
+            openChatRequested = false
+        }
+    }
+
     AnimatedContent(
-        targetState = callState,
+        targetState = callState to showFindDuringCall,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "CallStateNavigation",
         modifier = Modifier.fillMaxSize()
-    ) { state ->
+    ) { (state, findOverlayDuringCall) ->
         when (state) {
             is CallState.InCall -> {
-                ActiveCallScreen(
-                    callState = state,
-                    callStatistics = callStats,
-                    callMode = callMode,
-                    pttState = pttState,
-                    onMuteToggle = { viewModel.toggleMute() },
-                    onSpeakerToggle = { viewModel.toggleSpeaker() },
-                    onEndCall = { viewModel.endCall() },
-                    onPttPress = { viewModel.startPttTalking() },
-                    onPttRelease = { viewModel.stopPttTalking() }
-                )
+                if (findOverlayDuringCall) {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onRequestPermissions = {
+                            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+                        },
+                        requestedTab = requestedTab ?: 1,
+                        onConsumeRequestedTab = { requestedTab = null },
+                        openChatRequested = openChatRequested,
+                        onConsumeOpenChat = { openChatRequested = false },
+                        activeCallState = state,
+                        onReturnToActiveCall = { showFindDuringCall = false }
+                    )
+                } else {
+                    ActiveCallScreen(
+                        callState = state,
+                        callStatistics = callStats,
+                        callMode = callMode,
+                        pttState = pttState,
+                        onMuteToggle = { viewModel.toggleMute() },
+                        onSpeakerToggle = { viewModel.toggleSpeaker() },
+                        onEndCall = { viewModel.endCall() },
+                        onPttPress = { viewModel.startPttTalking() },
+                        onPttRelease = { viewModel.stopPttTalking() },
+                        onOpenFind = {
+                            requestedTab = 1
+                            showFindDuringCall = true
+                        },
+                        onOpenChat = {
+                            openChatRequested = true
+                            showFindDuringCall = true
+                        },
+                        onToggleVideo = { viewModel.toggleLocalVideo() },
+                        onSwitchCamera = { viewModel.toggleCameraFacing() },
+                        incomingVideoFrames = viewModel.incomingVideoFrames,
+                        onSendVideoFrame = { w, h, rot, bytes ->
+                            viewModel.sendVideoFrame(w, h, rot, bytes)
+                        }
+                    )
+                }
             }
             is CallState.Incoming -> {
                 IncomingCallDialog(
@@ -86,7 +145,9 @@ fun MainNavigation() {
                     viewModel = viewModel,
                     onRequestPermissions = {
                         permissionLauncher.launch(PermissionManager.getRequiredPermissions())
-                    }
+                    },
+                    requestedTab = requestedTab,
+                    onConsumeRequestedTab = { requestedTab = null }
                 )
             }
         }

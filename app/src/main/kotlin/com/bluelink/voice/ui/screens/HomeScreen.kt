@@ -19,19 +19,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,7 +62,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,29 +74,88 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bluelink.voice.chat.ChatScreen
+import com.bluelink.voice.chat.ChatViewModel
+import com.bluelink.voice.chat.ChatViewModelFactory
+import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.common.CallState
+import com.bluelink.voice.find.FindScreen
+import com.bluelink.voice.permissions.PermissionManager
 import com.bluelink.voice.ui.components.DeviceItem
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: VoiceCallViewModel,
     onRequestPermissions: () -> Unit,
+    requestedTab: Int? = null,
+    onConsumeRequestedTab: () -> Unit = {},
+    openChatRequested: Boolean = false,
+    onConsumeOpenChat: () -> Unit = {},
+    activeCallState: CallState.InCall? = null,
+    onReturnToActiveCall: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val coroutineScope = rememberCoroutineScope()
+    val app = context.applicationContext as BlueLinkAppProvider
+    val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModelFactory(app))
 
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val totalUnreadChat by chatViewModel.totalUnreadCount.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showChatOverlay by remember { mutableStateOf(false) }
+
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            selectedTab = requestedTab
+            onConsumeRequestedTab()
+        }
+    }
+
+    LaunchedEffect(openChatRequested) {
+        if (openChatRequested) {
+            showChatOverlay = true
+            onConsumeOpenChat()
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.userMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    if (showChatOverlay) {
+        Box(modifier = modifier.fillMaxSize()) {
+            ChatScreen(
+                viewModel = chatViewModel,
+                onBack = {
+                    showChatOverlay = false
+                    if (activeCallState != null) {
+                        onReturnToActiveCall()
+                    }
+                },
+                onShowMessage = { msg ->
+                    coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+        return
     }
 
     Scaffold(
@@ -121,10 +189,29 @@ fun HomeScreen(
                 actions = {
                     ConnectionStatusBadge(connectionState = connectionState)
                     Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = { showChatOverlay = true }) {
+                        BadgedBox(
+                            badge = {
+                                if (totalUnreadChat > 0) {
+                                    Badge {
+                                        Text(
+                                            text = if (totalUnreadChat > 99) "99+" else "$totalUnreadChat",
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
+                                contentDescription = "Encrypted Chat & Media"
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.refreshPairedDevices() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh Devices")
                     }
-                    IconButton(onClick = { selectedTab = 4 }) {
+                    IconButton(onClick = { selectedTab = 5 }) {
                         Icon(Icons.Default.Info, contentDescription = "About & Settings")
                     }
                 },
@@ -139,49 +226,99 @@ fun HomeScreen(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                    label = { Text("Home") }
+                    label = { Text("Home", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
-                    label = { Text("Nearby") }
+                    icon = { Icon(Icons.Default.Explore, contentDescription = null) },
+                    label = { Text("Find", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Devices, contentDescription = null) },
-                    label = { Text("Paired") }
+                    icon = { Icon(Icons.Default.BluetoothSearching, contentDescription = null) },
+                    label = { Text("Nearby", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.Shield, contentDescription = null) },
-                    label = { Text("Security") }
+                    icon = { Icon(Icons.Default.Devices, contentDescription = null) },
+                    label = { Text("Paired", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 4,
                     onClick = { selectedTab = 4 },
+                    icon = { Icon(Icons.Default.Shield, contentDescription = null) },
+                    label = { Text("Security", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
                     icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
+                    label = { Text("Settings", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
-            when (selectedTab) {
-                0 -> HomeDashboard(
-                    viewModel = viewModel,
-                    activity = activity,
-                    onRequestPermissions = onRequestPermissions
-                )
-                1 -> NearbyDevicesScreen(
-                    viewModel = viewModel,
-                    onRequestPermissions = onRequestPermissions
-                )
-                2 -> PairedDevicesScreen(viewModel = viewModel)
-                3 -> PairingVerificationScreen(viewModel = viewModel)
-                4 -> SettingsScreen(viewModel = viewModel)
+        Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            if (activeCallState != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF065F46))
+                        .clickable { onReturnToActiveCall() }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneInTalk,
+                            contentDescription = null,
+                            tint = Color(0xFF6EE7B7),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Active Call: ${activeCallState.device.name}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Return to Call →",
+                        color = Color(0xFF6EE7B7),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (selectedTab) {
+                    0 -> HomeDashboard(
+                        viewModel = viewModel,
+                        activity = activity,
+                        unreadChatCount = totalUnreadChat,
+                        onOpenChat = { showChatOverlay = true },
+                        onRequestPermissions = onRequestPermissions
+                    )
+                    1 -> FindScreen(
+                        onShowMessage = { msg ->
+                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                        },
+                        onReturnToActiveCall = onReturnToActiveCall
+                    )
+                    2 -> NearbyDevicesScreen(
+                        viewModel = viewModel,
+                        onRequestPermissions = onRequestPermissions
+                    )
+                    3 -> PairedDevicesScreen(viewModel = viewModel)
+                    4 -> PairingVerificationScreen(viewModel = viewModel)
+                    5 -> SettingsScreen(viewModel = viewModel)
+                }
             }
         }
     }
@@ -191,13 +328,21 @@ fun HomeScreen(
 fun HomeDashboard(
     viewModel: VoiceCallViewModel,
     activity: Activity?,
+    unreadChatCount: Int = 0,
+    onOpenChat: () -> Unit = {},
     onRequestPermissions: () -> Unit
 ) {
+    val context = LocalContext.current
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
     val isDiscovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
     val hasPermissions by viewModel.hasPermissions.collectAsStateWithLifecycle()
+    val canUseFullScreenIntent by viewModel.canUseFullScreenIntent.collectAsStateWithLifecycle()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.updatePermissionStatus(context)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -238,6 +383,49 @@ fun HomeDashboard(
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                         ) {
                             Text("Grant Permissions")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Full-Screen Call Alert Banner (Android 14+ USE_FULL_SCREEN_INTENT permission if revoked)
+        if (!canUseFullScreenIntent) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.Visibility,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Enable Full-Screen Call Alerts",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Allow full-screen call notifications so incoming calls can appear on the lock screen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(PermissionManager.createFullScreenIntentSettingsIntent(context))
+                                } catch (_: Exception) {}
+                            }
+                        ) {
+                            Text("Allow Full-Screen Calls")
                         }
                     }
                 }
@@ -331,6 +519,70 @@ fun HomeDashboard(
             }
         }
 
+        // Encrypted Chat & Camera Media Sharing Quick Card
+        item {
+            Card(
+                onClick = onOpenChat,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Encrypted Chat & Camera",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (unreadChatCount > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Badge {
+                                        Text("$unreadChatCount new", fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Send E2EE texts, WebP photos & compressed video clips offline",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = "Open Chat",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         // Paired Devices Section
         item {
             SectionHeader(title = "Paired Devices", count = pairedDevices.size)
@@ -341,10 +593,11 @@ fun HomeDashboard(
                 EmptySectionText("No paired devices found. Tap 'Scan Nearby' or make your phone discoverable to pair with a peer.")
             }
         } else {
-            items(pairedDevices.take(3), key = { it.address }) { device ->
+            items(pairedDevices.take(3), key = { "paired_${it.address}" }) { device ->
                 DeviceItem(
                     device = device,
                     onCallClick = { viewModel.startCall(device) },
+                    onVideoCallClick = { viewModel.startVideoCall(device) },
                     onConnectClick = { viewModel.connectDevice(device) },
                     onPairClick = { viewModel.pairDevice(device) }
                 )
@@ -372,10 +625,11 @@ fun HomeDashboard(
                 }
             }
         } else {
-            items(discoveredDevices.take(4), key = { it.address }) { device ->
+            items(discoveredDevices.take(4), key = { "discovered_${it.address}" }) { device ->
                 DeviceItem(
                     device = device,
                     onCallClick = { viewModel.startCall(device) },
+                    onVideoCallClick = { viewModel.startVideoCall(device) },
                     onConnectClick = { viewModel.connectDevice(device) },
                     onPairClick = { viewModel.pairDevice(device) }
                 )

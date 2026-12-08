@@ -1,22 +1,53 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+  if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use(::load)
+  }
+}
+val releaseStorePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+val hasReleaseSigning = releaseStorePath.isNotEmpty() &&
+  releaseStorePassword.isNotEmpty() &&
+  releaseKeyAlias.isNotEmpty() &&
+  releaseKeyPassword.isNotEmpty()
+
 android {
   namespace = "com.bluelink.voice"
-  compileSdk = 36
+  compileSdk = 37
   defaultConfig {
     applicationId = "com.bluelink.voice"
     minSdk = 29
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.3"
+    versionCode = 4
+    versionName = "2.0"
+  }
+
+  signingConfigs {
+    create("release") {
+      if (hasReleaseSigning) {
+        storeFile = file(releaseStorePath)
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
+      }
+    }
   }
 
   buildTypes {
     release {
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -45,6 +76,7 @@ kotlin {
 }
 
 dependencies {
+  implementation(project(":core"))
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
@@ -87,4 +119,15 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  // Offline Street Map (MapLibre Native OpenGL ES)
+  implementation(libs.maplibre.android.opengl)
+
+  // CameraX for optimized offline photo & video capture
+  implementation(libs.androidx.camera.core)
+  implementation(libs.androidx.camera.camera2)
+  implementation(libs.androidx.camera.lifecycle)
+  implementation(libs.androidx.camera.video)
+  implementation(libs.androidx.camera.view)
+  implementation(libs.androidx.camera.compose)
 }

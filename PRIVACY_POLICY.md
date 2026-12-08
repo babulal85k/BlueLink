@@ -1,60 +1,67 @@
-# Privacy Policy for BlueLink Voice
+# Privacy Policy for BlueLink
 
-**Last updated**: November 30, 2026
+**Last updated**: December 8, 2026
 
-**BlueLink Voice** ("the Application", "we", "us", or "our") is developed and maintained by **Babu Lal Mandal** ("Developer"). This Privacy Policy describes how we handle information in connection with the Application.
+**BlueLink** ("the Application", "we", "us", or "our") is developed and maintained by **Babu Lal Mandal** ("Developer"). This Privacy Policy describes how the Application handles information on Android phones and Wear OS watches.
 
 ---
 
-## 1. Summary: 100% Offline & Zero Data Collection
+## 1. Summary: 100% Offline & Zero Server Collection
 
-BlueLink Voice is designed with privacy and security as core architectural principles:
-- **No Data Collection**: We do **not** collect, store, log, harvest, or track any personal information, device identifiers, or usage data.
+BlueLink is designed with privacy and security as core architectural principles:
+- **No Developer Data Collection**: We do **not** collect, store, log, harvest, or sell personal information, telemetry, or usage analytics.
 - **No Cloud Servers**: The Application operates **100% offline**. It has no backend servers, no cloud databases, and no remote infrastructure.
-- **No Third-Party SDKs**: The Application contains zero advertising SDKs, zero analytics trackers, and zero third-party telemetry frameworks.
-- **Peer-to-Peer Bluetooth Only**: All communications occur exclusively between two physically nearby Android devices over direct Bluetooth Classic RFCOMM.
+- **No Third-Party Tracking SDKs**: The Application contains zero advertising SDKs, zero analytics trackers, and zero crash-reporting or telemetry SDKs.
+- **Peer-to-Peer Bluetooth Only**: Voice calls, video calls, encrypted chat messages/media, and live Find Friends & Family coordinates occur exclusively between user-paired, cryptographically verified Android/Wear OS devices over direct Bluetooth Classic RFCOMM and optional local BLE proximity RSSI.
 
 ---
 
 ## 2. Permissions & How They Are Used
 
-The Application requests only the minimal set of Android runtime permissions necessary to provide peer-to-peer voice calling:
+The Application requests only the runtime permissions necessary for user-initiated peer-to-peer features:
 
-### A. Microphone (`android.permission.RECORD_AUDIO`)
-- **Purpose**: Required to capture your voice during active two-way phone calls or when holding the Push-To-Talk (PTT) speaking button.
-- **Processing**: Audio is captured in 20ms frames, encoded in real-time using the open-source Concentus Opus codec, and encrypted before transmission.
-- **Storage**: Voice audio is **never recorded to disk, never cached, and never transmitted over the internet**. Audio streams directly and ephemerally to your connected Bluetooth peer.
+### A. Microphone (`android.permission.RECORD_AUDIO`) & Audio Settings (`MODIFY_AUDIO_SETTINGS`)
+- **Purpose**: Required to capture your voice during active two-way voice/video calls, when holding Push-To-Talk (PTT), or when recording a short video clip in chat.
+- **Processing & Storage**: Live call audio is encoded in 20ms frames using Concentus Opus, encrypted with AES-256-GCM, and streamed ephemerally over Bluetooth. Live call audio is **never saved to disk or sent to any server**.
 
-### B. Bluetooth & Nearby Devices (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`)
-- **Purpose**: Required to discover nearby devices running BlueLink, establish user-approved Bluetooth pairing, and maintain direct RFCOMM communication.
-- **Location Exemption (`neverForLocation`)**: We strongly assert through the `android:usesPermissionFlags="neverForLocation"` manifest declaration that Bluetooth scanning is used solely to discover and connect to communication peers and is **never** used to determine, track, or infer your physical location.
+### B. Camera (`android.permission.CAMERA` — Mobile App)
+- **Purpose**: Required only when you initiate or enable camera video during a peer-to-peer video call or open the in-app camera to capture a compressed photo or short video clip for encrypted chat.
+- **Processing & Storage**: Live video frames are streamed ephemerally over encrypted Bluetooth RFCOMM. Chat photos/videos you choose to send or receive are stored solely in your device's private app storage (`filesDir/bluelink_chat/media/`) until you delete the conversation.
 
-### C. Foreground Service & Audio Settings (`FOREGROUND_SERVICE`, `RECORD_AUDIO`, `CONNECTED_DEVICE`)
-- **Purpose**: Required to keep your voice call active if you switch apps or lock your phone, and to route audio between the speakerphone and handset earpiece.
-- **Notifications (`POST_NOTIFICATIONS`)**: Displays an ongoing notification during active calls with quick controls to Mute or End Call.
+### C. Location (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`)
+- **Purpose**: Used **only** for the **Find Friends & Family** feature (and legacy Bluetooth discovery on Android 10–11 where required by the OS). Reads satellite GPS coordinates offline via Android `LocationManager` to calculate distance, bearing, compass direction, and map position relative to a trusted peer.
+- **Processing & Storage**: Coordinates are shared **only while live Find sharing is active** with a mutually verified Bluetooth peer over AES-256-GCM encrypted RFCOMM. **No location history is stored on disk**, and coordinates are **never uploaded to any server**.
 
----
+### D. Bluetooth & Nearby Devices (`BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`)
+- **Purpose**: Required to discover nearby BlueLink devices, establish user-approved Bluetooth connections, exchange encrypted voice/video/chat/location packets, and measure optional local BLE RSSI proximity using rotating ephemeral tokens.
+- **Location Exemption (`neverForLocation`)**: On Android 12+, `BLUETOOTH_SCAN` declares `android:usesPermissionFlags="neverForLocation"` because Bluetooth scanning itself is used strictly for peer discovery and RSSI distance estimation—not to infer physical geolocation.
 
-## 3. End-to-End Encryption & Security
-
-All communications between devices are protected by authenticated end-to-end encryption:
-- **Key Exchange**: Ephemeral Elliptic Curve Diffie-Hellman (ECDH over NIST P-256) establishes unique session keys for every connection.
-- **Authenticated Cipher**: Audio and control packets are encrypted using **AES-256-GCM** with Additional Authenticated Data (AAD) bound to packet headers, preventing tampering or eavesdropping.
-- **Anti-Replay Protection**: Packets are verified against a 64-packet sliding window to prevent replay attacks.
-- **Mutual Verification**: Users can verbally verify cryptographic safety numbers (Short Authentication String) or 32-hex fingerprints to authenticate their peer.
-- **Key Zeroization**: All ephemeral session keys are permanently overwritten with zeros in memory when a call or session terminates.
+### E. Foreground Services & Notifications (`FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`)
+- **Purpose**: Keeps active voice/video calls and live Find location sharing running reliably while the screen is off or you switch apps, with persistent user-visible notifications and quick Mute / End Call / Stop Sharing controls. `USE_FULL_SCREEN_INTENT` displays incoming call alerts on the lock screen.
 
 ---
 
-## 4. Children’s Privacy
+## 3. Local Storage & Offline Maps
 
-The Application does not collect, solicit, or process personal information from anyone, including children under the age of 13 (or under the applicable age of consent in your jurisdiction). It is suitable for users of all ages.
+- **Authorized Peer Keys**: Public keys and Bluetooth names of verified devices are stored locally in private `SharedPreferences` so you can see and revoke trusted peers at any time in Settings.
+- **Encrypted Chat & Media**: Chat messages and shared media clips are stored only on your device in private app storage; you can delete chat history at any time.
+- **Offline Street Maps (`.mbtiles`)**: When you import an `.mbtiles` street map package from device storage using the Android document picker, the map file is copied into private app storage and rendered 100% offline with MapLibre Native (`ConnectivityReceiver` disabled). Map data uses OpenStreetMap attribution when OSM-derived packages are loaded.
 
 ---
 
-## 5. Third-Party Links & Services
+## 4. End-to-End Encryption & Security
 
-The Application does not link to third-party websites or services and does not integrate third-party APIs.
+All peer-to-peer sessions use authenticated end-to-end encryption:
+- **Key Exchange**: Ephemeral Elliptic Curve Diffie-Hellman (ECDH over NIST P-256) establishes fresh session keys per connection.
+- **Authenticated Cipher**: Payloads are encrypted using **AES-256-GCM** with Additional Authenticated Data (AAD) and a 64-packet sliding-window anti-replay filter.
+- **Mutual Verification**: Users verify 6-digit Short Authentication Strings (SAS) or 32-hex fingerprints to trust a peer.
+- **Key Zeroization**: Ephemeral session keys are overwritten with zeros in memory when a session ends.
+
+---
+
+## 5. Children's Privacy
+
+The Application does not collect, solicit, or upload personal information from anyone, including children under the age of 13.
 
 ---
 
@@ -66,7 +73,7 @@ If we update our Privacy Policy, changes will be posted in this document and ref
 
 ## 7. Contact Information
 
-If you have any questions or feedback regarding this Privacy Policy or BlueLink Voice, please contact:
+If you have any questions or feedback regarding this Privacy Policy or BlueLink, please contact:
 
 - **Developer**: Babu Lal Mandal
 - **Email**: [madhukarbabulal5@gmail.com](mailto:madhukarbabulal5@gmail.com)

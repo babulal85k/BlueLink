@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -82,9 +83,9 @@ fun IncomingCallDialog(
                 modifier = Modifier.padding(top = 40.dp)
             ) {
                 Text(
-                    text = "INCOMING BLUETOOTH CALL",
+                    text = if (callState.isVideoCall) "INCOMING BLUETOOTH VIDEO CALL" else "INCOMING BLUETOOTH CALL",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF4ADE80), // Green
+                    color = if (callState.isVideoCall) Color(0xFF38BDF8) else Color(0xFF4ADE80),
                     letterSpacing = 2.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -115,17 +116,19 @@ fun IncomingCallDialog(
             }
 
             // Pulsing Caller Graphic
+            val ringColor = if (callState.isVideoCall) Color(0xFF38BDF8) else Color(0xFF22C55E)
+            val fillBg = if (callState.isVideoCall) Color(0xFF0369A1) else Color(0xFF166534)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(160.dp)
                     .scale(pulseScale)
                     .clip(CircleShape)
-                    .background(Color(0xFF166534).copy(alpha = 0.4f))
-                    .border(3.dp, Color(0xFF22C55E), CircleShape)
+                    .background(fillBg.copy(alpha = 0.4f))
+                    .border(3.dp, ringColor, CircleShape)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Person,
+                    imageVector = if (callState.isVideoCall) Icons.Default.Videocam else Icons.Default.Person,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(80.dp)
@@ -172,10 +175,12 @@ fun IncomingCallDialog(
                         modifier = Modifier
                             .size(76.dp)
                             .clip(CircleShape),
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = Color(0xFF16A34A))
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (callState.isVideoCall) Color(0xFF0284C7) else Color(0xFF16A34A)
+                        )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Call,
+                            imageVector = if (callState.isVideoCall) Icons.Default.Videocam else Icons.Default.Call,
                             contentDescription = "Accept",
                             tint = Color.White,
                             modifier = Modifier.size(36.dp)

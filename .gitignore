@@ -14,3 +14,10 @@ app/build/
 .cxx
 local.properties
 *.hprof
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+.scratch/
+

@@ -2,28 +2,50 @@ package com.bluelink.voice
 
 import android.app.Application
 import com.bluelink.voice.bluetooth.BluetoothController
+import com.bluelink.voice.chat.ChatRepository
+import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.domain.CallManager
+import com.bluelink.voice.find.FindRepository
+import com.bluelink.voice.permissions.PermissionManager
 
-class BlueLinkApp : Application() {
+class BlueLinkApp : Application(), BlueLinkAppProvider {
 
-    lateinit var bluetoothController: BluetoothController
+    override lateinit var bluetoothController: BluetoothController
         private set
 
-    lateinit var callManager: CallManager
+    override lateinit var callManager: CallManager
         private set
+
+    override lateinit var findRepository: FindRepository
+        private set
+
+    override lateinit var chatRepository: ChatRepository
+        private set
+
+    override val launchActivityClass: Class<*> = MainActivity::class.java
 
     override fun onCreate() {
         super.onCreate()
         bluetoothController = BluetoothController(this)
         callManager = CallManager(this, bluetoothController)
+        findRepository = FindRepository(this, bluetoothController, callManager)
+        chatRepository = ChatRepository(
+            context = this,
+            bluetoothController = bluetoothController,
+            callManager = callManager,
+            locationExchange = findRepository.locationExchange
+        )
 
-        // Start RFCOMM listening server
-        if (bluetoothController.isBluetoothEnabled.value) {
+        // Start RFCOMM listening server if Bluetooth is on and permissions are granted.
+        // Foreground service is started from the foreground UI once permissions are confirmed.
+        if (bluetoothController.isBluetoothEnabled.value && PermissionManager.hasBluetoothPermissions(this)) {
             bluetoothController.startServer()
         }
     }
 
     override fun onTerminate() {
+        chatRepository.cleanup()
+        findRepository.cleanup()
         callManager.cleanup()
         bluetoothController.cleanup()
         super.onTerminate()

@@ -1,0 +1,200 @@
+package com.bluelink.voice.ui.viewmodel
+
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.Intent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.bluelink.voice.calling.CallMode
+import com.bluelink.voice.common.BlueLinkAppProvider
+import com.bluelink.voice.calling.PttState
+import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.common.BluetoothDeviceModel
+import com.bluelink.voice.common.CallState
+import com.bluelink.voice.common.CallStatistics
+import com.bluelink.voice.data.BluetoothDeviceRepository
+import com.bluelink.voice.domain.CallManager
+import com.bluelink.voice.permissions.PermissionManager
+import com.bluelink.voice.security.AuthorizedDevice
+import com.bluelink.voice.security.VerificationFingerprint
+import com.bluelink.voice.service.BluetoothServerService
+import com.bluelink.voice.video.AssembledVideoFrame
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class VoiceCallViewModel(
+    private val repository: BluetoothDeviceRepository,
+    private val callManager: CallManager
+) : ViewModel() {
+
+    val isBluetoothEnabled: StateFlow<Boolean> = repository.isBluetoothEnabled
+    val isDiscovering: StateFlow<Boolean> = repository.isDiscovering
+    val pairedDevices: StateFlow<List<BluetoothDeviceModel>> = repository.pairedDevices
+    val discoveredDevices: StateFlow<List<BluetoothDeviceModel>> = repository.discoveredDevices
+    val connectionState: StateFlow<BluetoothConnectionState> = repository.connectionState
+
+    val callState: StateFlow<CallState> = callManager.callState
+    val callMode: StateFlow<CallMode> = callManager.callMode
+    val pttState: StateFlow<PttState> = callManager.pttController.pttState
+    val callStatistics: StateFlow<CallStatistics> = callManager.callStatistics
+    val incomingVideoFrames: SharedFlow<AssembledVideoFrame> = callManager.incomingVideoFrames
+
+    val activeFingerprint: StateFlow<VerificationFingerprint?> = callManager.activeFingerprint
+    val isDeviceVerified: StateFlow<Boolean> = callManager.isDeviceVerified
+    val authorizedDevices: StateFlow<List<AuthorizedDevice>> = callManager.authorizedStorage.authorizedDevices
+
+    private val _userMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
+
+    private val _hasPermissions = MutableStateFlow(false)
+    val hasPermissions: StateFlow<Boolean> = _hasPermissions.asStateFlow()
+
+    private val _canUseFullScreenIntent = MutableStateFlow(true)
+    val canUseFullScreenIntent: StateFlow<Boolean> = _canUseFullScreenIntent.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.errorMessage.collect { msg ->
+                _userMessage.emit(msg)
+            }
+        }
+    }
+
+    fun updatePermissionStatus(context: Context) {
+        val granted = PermissionManager.hasAllPermissions(context)
+        _hasPermissions.value = granted
+        _canUseFullScreenIntent.value = PermissionManager.canUseFullScreenIntent(context)
+        if (PermissionManager.hasBluetoothPermissions(context)) {
+            repository.refreshPairedDevices()
+            repository.startServer()
+            BluetoothServerService.startIfAllowed(context)
+        }
+    }
+
+    fun startDiscovery() {
+        repository.startDiscovery()
+    }
+
+    fun stopDiscovery() {
+        repository.stopDiscovery()
+    }
+
+    fun refreshPairedDevices() {
+        repository.refreshPairedDevices()
+    }
+
+    fun requestDiscoverable(activity: Activity, durationSeconds: Int = 300) {
+        val discoverableIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+            putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, durationSeconds)
+        }
+        try {
+            activity.startActivity(discoverableIntent)
+        } catch (e: Exception) {
+            viewModelScope.launch {
+                _userMessage.emit("Unable to make device discoverable: ${e.message ?: "Permission or hardware error"}")
+            }
+        }
+    }
+
+    fun pairDevice(device: BluetoothDeviceModel) {
+        val initiated = repository.pairDevice(device)
+        if (initiated) {
+            viewModelScope.launch {
+                _userMessage.emit("Pairing request sent to ${device.name}")
+            }
+        }
+    }
+
+    fun connectDevice(device: BluetoothDeviceModel) {
+        repository.connect(device)
+    }
+
+    fun disconnectDevice() {
+        repository.disconnect()
+    }
+
+    fun startCall(device: BluetoothDeviceModel, mode: CallMode = callMode.value) {
+        callManager.initiateCall(device, mode)
+    }
+
+    fun startVideoCall(device: BluetoothDeviceModel) {
+        callManager.initiateVideoCall(device, CallMode.FULL_DUPLEX)
+    }
+
+    fun setLocalVideoEnabled(enabled: Boolean) {
+        callManager.setLocalVideoEnabled(enabled)
+    }
+
+    fun toggleLocalVideo() {
+        val current = callState.value as? CallState.InCall ?: return
+        callManager.setLocalVideoEnabled(!current.isLocalVideoEnabled)
+    }
+
+    fun toggleCameraFacing() {
+        callManager.toggleCameraFacing()
+    }
+
+    fun sendVideoFrame(width: Int, height: Int, rotationDegrees: Int, encodedBytes: ByteArray): Boolean {
+        return callManager.sendVideoFrame(width, height, rotationDegrees, encodedBytes)
+    }
+
+    fun acceptCall() {
+        callManager.acceptIncomingCall()
+    }
+
+    fun rejectCall() {
+        callManager.rejectIncomingCall()
+    }
+
+    fun endCall() {
+        callManager.endCall()
+    }
+
+    fun toggleMute() {
+        callManager.toggleMute()
+    }
+
+    fun toggleSpeaker() {
+        callManager.toggleSpeaker()
+    }
+
+    fun setCallMode(mode: CallMode) {
+        callManager.setCallMode(mode)
+    }
+
+    fun startPttTalking() {
+        callManager.startPttTalking()
+    }
+
+    fun stopPttTalking() {
+        callManager.stopPttTalking()
+    }
+
+    fun approveDeviceVerification(device: BluetoothDeviceModel) {
+        callManager.approveDeviceVerification(device)
+    }
+
+    fun revokeAuthorizedDevice(address: String) {
+        callManager.authorizedStorage.revokeDevice(address)
+    }
+}
+
+class VoiceCallViewModelFactory(
+    private val app: BlueLinkAppProvider
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(VoiceCallViewModel::class.java)) {
+            val repo = BluetoothDeviceRepository(app.bluetoothController)
+            @Suppress("UNCHECKED_CAST")
+            return VoiceCallViewModel(repo, app.callManager) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+    }
+}
