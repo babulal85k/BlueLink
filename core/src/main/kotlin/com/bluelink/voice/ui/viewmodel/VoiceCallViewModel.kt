@@ -141,6 +141,10 @@ class VoiceCallViewModel(
         callManager.toggleCameraFacing()
     }
 
+    fun isVideoBackpressured(): Boolean {
+        return callManager.isVideoBackpressured()
+    }
+
     fun sendVideoFrame(width: Int, height: Int, rotationDegrees: Int, encodedBytes: ByteArray): Boolean {
         return callManager.sendVideoFrame(width, height, rotationDegrees, encodedBytes)
     }

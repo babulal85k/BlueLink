@@ -29,8 +29,8 @@ android {
     applicationId = "com.bluelink.voice"
     minSdk = 29
     targetSdk = 36
-    versionCode = 1005
-    versionName = "2.0-wear"
+    versionCode = 1006
+    versionName = "2.1-wear"
   }
 
   signingConfigs {

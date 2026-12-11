@@ -355,7 +355,7 @@ fun SettingsScreen(
                     )
 
                     Text(
-                        text = "Version 2.0 (Build 4)",
+                        text = "Version 2.1 (Build 5)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold

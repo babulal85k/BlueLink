@@ -232,7 +232,7 @@ fun WearSettingsContent(
             item {
                 TitleCard(
                     title = { Text("BlueLink Wear") },
-                    subtitle = { Text("v2.0-wear • Babu Lal Mandal") },
+                    subtitle = { Text("v2.1-wear • Babu Lal Mandal") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)

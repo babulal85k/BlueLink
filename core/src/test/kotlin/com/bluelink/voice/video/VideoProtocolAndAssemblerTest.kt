@@ -1,5 +1,6 @@
 package com.bluelink.voice.video
 
+import com.bluelink.voice.bluetooth.BluetoothSendQueue
 import com.bluelink.voice.bluetooth.ProtocolFraming
 import com.bluelink.voice.bluetooth.ProtocolMessage
 import org.junit.Assert.assertArrayEquals
@@ -144,5 +145,53 @@ class VideoProtocolAndAssemblerTest {
         )
         assertNotNull(restarted)
         assertEquals(1, restarted!!.frameId)
+    }
+
+    @Test
+    fun testSendQueuePrioritizesControlAndAudioOverVideo() {
+        val queue = BluetoothSendQueue(maxAudioFrames = 3, maxWriteLatencyMsForVideo = 50L)
+
+        val videoFrame = ProtocolMessage.VideoFrame(1, 0, 1, 192, 144, 0, byteArrayOf(1, 2, 3))
+        assertTrue(queue.enqueueVideoChunks(listOf(videoFrame)))
+        // Second video frame while first is still queued must be rejected due to backpressure
+        assertFalse(queue.enqueueVideoChunks(listOf(videoFrame.copy(frameId = 2))))
+
+        val audio1 = ProtocolMessage.AudioFrame(10, byteArrayOf(5, 6))
+        val control = ProtocolMessage.VideoCallToggle(true)
+        assertTrue(queue.enqueue(audio1))
+        assertTrue(queue.enqueue(control))
+
+        // Control comes out first, then audio, then video
+        assertEquals(control, queue.pollNext()?.message)
+        assertEquals(audio1, queue.pollNext()?.message)
+        assertEquals(videoFrame, queue.pollNext()?.message)
+        assertNull(queue.pollNext())
+    }
+
+    @Test
+    fun testSendQueueDropsOldestAudioAndSkipsVideoOnLatencySpike() {
+        val queue = BluetoothSendQueue(maxAudioFrames = 2, maxWriteLatencyMsForVideo = 40L)
+
+        assertTrue(queue.enqueue(ProtocolMessage.AudioFrame(1, byteArrayOf(1))))
+        assertTrue(queue.enqueue(ProtocolMessage.AudioFrame(2, byteArrayOf(2))))
+        // Third audio frame evicts seq 1 (oldest) so voice stays real-time
+        assertTrue(queue.enqueue(ProtocolMessage.AudioFrame(3, byteArrayOf(3))))
+
+        // Video must be rejected while >= 2 audio frames are buffered
+        val video = ProtocolMessage.VideoFrame(7, 0, 1, 144, 112, 0, byteArrayOf(9))
+        assertFalse(queue.enqueueVideoChunks(listOf(video)))
+
+        assertEquals(2, (queue.pollNext()?.message as ProtocolMessage.AudioFrame).sequenceNumber)
+        assertEquals(3, (queue.pollNext()?.message as ProtocolMessage.AudioFrame).sequenceNumber)
+
+        // Simulate high RFCOMM write latency -> backpressure prevents video enqueue
+        repeat(8) { queue.recordWriteDurationMs(120L) }
+        assertTrue(queue.isVideoBackpressured())
+        assertFalse(queue.enqueueVideoChunks(listOf(video)))
+
+        // Simulate fast writes again -> backpressure clears
+        repeat(16) { queue.recordWriteDurationMs(5L) }
+        assertFalse(queue.isVideoBackpressured())
+        assertTrue(queue.enqueueVideoChunks(listOf(video)))
     }
 }

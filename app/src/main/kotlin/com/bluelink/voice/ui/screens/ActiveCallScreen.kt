@@ -103,7 +103,8 @@ fun ActiveCallScreen(
     onToggleVideo: () -> Unit = {},
     onSwitchCamera: () -> Unit = {},
     incomingVideoFrames: SharedFlow<AssembledVideoFrame>? = null,
-    onSendVideoFrame: (width: Int, height: Int, rotationDegrees: Int, jpegBytes: ByteArray) -> Boolean = { _, _, _, _ -> false },
+    onSendVideoFrame: (width: Int, height: Int, rotationDegrees: Int, encodedBytes: ByteArray) -> Boolean = { _, _, _, _ -> false },
+    isVideoBackpressured: () -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -253,6 +254,7 @@ fun ActiveCallScreen(
                             useFrontCamera = callState.isFrontCamera,
                             isStreamingActive = callState.isLocalVideoEnabled,
                             onEncodedFrame = onSendVideoFrame,
+                            isTransportBusy = isVideoBackpressured,
                             modifier = Modifier.fillMaxSize()
                         )
                         Box(

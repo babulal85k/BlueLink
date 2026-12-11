@@ -12,7 +12,7 @@ val keystoreProperties = Properties().apply {
     keystorePropertiesFile.inputStream().use(::load)
   }
 }
-val releaseStorePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val releaseStorePath =  keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
 val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
 val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
 val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
@@ -28,8 +28,8 @@ android {
     applicationId = "com.bluelink.voice"
     minSdk = 29
     targetSdk = 36
-    versionCode = 4
-    versionName = "2.0"
+    versionCode = 5
+    versionName = "2.1"
   }
 
   signingConfigs {

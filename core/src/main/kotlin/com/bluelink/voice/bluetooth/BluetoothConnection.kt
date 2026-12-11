@@ -25,8 +25,10 @@ class BluetoothConnection(
 
     private val inputStream: InputStream = BufferedInputStream(socket.inputStream)
     private val outputStream: OutputStream = BufferedOutputStream(socket.outputStream)
+    private val sendQueue = BluetoothSendQueue()
 
     private var readerThread: Thread? = null
+    private var writerThread: Thread? = null
     private var heartbeatJob: Job? = null
     private var watchdogJob: Job? = null
 
@@ -34,6 +36,13 @@ class BluetoothConnection(
     private var lastReceivedHeartbeatTime = System.currentTimeMillis()
 
     fun start() {
+        writerThread = Thread({
+            writeLoop()
+        }, "BT-Writer-${socket.remoteDevice?.address}").apply {
+            priority = Thread.NORM_PRIORITY + 1
+            start()
+        }
+
         readerThread = Thread({
             readLoop()
         }, "BT-Reader-${socket.remoteDevice?.address}").apply {
@@ -45,10 +54,7 @@ class BluetoothConnection(
         heartbeatJob = connectionScope.launch {
             while (isActive && isRunning.get()) {
                 delay(com.bluelink.voice.common.Constants.HEARTBEAT_INTERVAL_MS)
-                try {
-                    sendMessage(ProtocolMessage.Heartbeat())
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to send heartbeat", e)
+                if (!sendMessage(ProtocolMessage.Heartbeat())) {
                     break
                 }
             }
@@ -64,6 +70,27 @@ class BluetoothConnection(
                     close("Heartbeat timeout")
                     break
                 }
+            }
+        }
+    }
+
+    private fun writeLoop() {
+        try {
+            while (isRunning.get()) {
+                val outbound = sendQueue.takeNext() ?: break
+                val startNs = System.nanoTime()
+                ProtocolFraming.writeMessage(
+                    outputStream = outputStream,
+                    message = outbound.message,
+                    flush = outbound.flushAfterWrite
+                )
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                sendQueue.recordWriteDurationMs(elapsedMs)
+            }
+        } catch (e: Exception) {
+            if (isRunning.get()) {
+                Log.e(TAG, "Error writing message", e)
+                close("Write failed: ${e.message}")
             }
         }
     }
@@ -90,22 +117,27 @@ class BluetoothConnection(
 
     fun sendMessage(message: ProtocolMessage): Boolean {
         if (!isRunning.get()) return false
-        return try {
-            ProtocolFraming.writeMessage(outputStream, message)
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Error writing message ${message.type}", e)
-            close("Write failed: ${e.message}")
-            false
-        }
+        return sendQueue.enqueue(message)
+    }
+
+    fun sendVideoFrameChunks(chunks: List<ProtocolMessage.VideoFrame>): Boolean {
+        if (!isRunning.get()) return false
+        return sendQueue.enqueueVideoChunks(chunks)
+    }
+
+    fun isVideoBackpressured(): Boolean {
+        return !isRunning.get() || sendQueue.isVideoBackpressured()
     }
 
     fun close(reason: String = "Normal closure") {
         if (!isRunning.compareAndSet(true, false)) return
 
         Log.i(TAG, "Closing Bluetooth connection: $reason")
+        sendQueue.close()
         heartbeatJob?.cancel()
         watchdogJob?.cancel()
+        writerThread?.interrupt()
+        writerThread = null
         readerThread?.interrupt()
         readerThread = null
 

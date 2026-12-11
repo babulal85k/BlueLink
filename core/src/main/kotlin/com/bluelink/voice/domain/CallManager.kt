@@ -526,6 +526,12 @@ class CallManager(
         }
     }
 
+    fun isVideoBackpressured(): Boolean {
+        val current = _callState.value
+        if (current !is CallState.InCall || !current.isLocalVideoEnabled) return true
+        return bluetoothController.isVideoBackpressured()
+    }
+
     fun sendVideoFrame(
         width: Int,
         height: Int,
@@ -535,6 +541,7 @@ class CallManager(
         val current = _callState.value
         if (current !is CallState.InCall || !current.isLocalVideoEnabled) return false
         if (encodedBytes.isEmpty() || encodedBytes.size > MAX_VIDEO_FRAME_BYTES) return false
+        if (bluetoothController.isVideoBackpressured()) return false
         if (!isSendingVideoFrame.compareAndSet(false, true)) return false
 
         return try {
@@ -543,26 +550,40 @@ class CallManager(
             if (totalChunks > ProtocolMessage.MAX_VIDEO_CHUNKS) return false
             val frameId = videoFrameSequence.getAndIncrement()
 
-            var bytesTotal = 0L
-            for (idx in 0 until totalChunks) {
-                if (_callState.value !is CallState.InCall) return false
-                val start = idx * chunkSize
-                val end = minOf(start + chunkSize, encodedBytes.size)
-                val slice = encodedBytes.copyOfRange(start, end)
-                val msg = ProtocolMessage.VideoFrame(
-                    frameId = frameId,
-                    chunkIndex = idx,
-                    totalChunks = totalChunks,
-                    width = width,
-                    height = height,
-                    rotationDegrees = rotationDegrees,
-                    frameData = slice
+            val chunks = if (totalChunks == 1) {
+                listOf(
+                    ProtocolMessage.VideoFrame(
+                        frameId = frameId,
+                        chunkIndex = 0,
+                        totalChunks = 1,
+                        width = width,
+                        height = height,
+                        rotationDegrees = rotationDegrees,
+                        frameData = encodedBytes
+                    )
                 )
-                if (!bluetoothController.sendMessage(msg)) {
-                    return false
+            } else {
+                List(totalChunks) { idx ->
+                    val start = idx * chunkSize
+                    val end = minOf(start + chunkSize, encodedBytes.size)
+                    ProtocolMessage.VideoFrame(
+                        frameId = frameId,
+                        chunkIndex = idx,
+                        totalChunks = totalChunks,
+                        width = width,
+                        height = height,
+                        rotationDegrees = rotationDegrees,
+                        frameData = encodedBytes.copyOfRange(start, end)
+                    )
                 }
-                bytesTotal += slice.size + ProtocolMessage.HEADER_SIZE + ProtocolMessage.VIDEO_FRAME_HEADER_SIZE
             }
+
+            if (!bluetoothController.sendVideoFrameChunks(chunks)) {
+                return false
+            }
+
+            val bytesTotal = encodedBytes.size.toLong() +
+                totalChunks.toLong() * (ProtocolMessage.HEADER_SIZE + ProtocolMessage.VIDEO_FRAME_HEADER_SIZE)
 
             _callStatistics.update {
                 it.copy(

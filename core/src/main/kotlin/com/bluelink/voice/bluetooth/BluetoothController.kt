@@ -403,6 +403,16 @@ class BluetoothController(
         return conn.sendMessage(message)
     }
 
+    fun sendVideoFrameChunks(chunks: List<ProtocolMessage.VideoFrame>): Boolean {
+        val conn = activeConnection ?: return false
+        return conn.sendVideoFrameChunks(chunks)
+    }
+
+    fun isVideoBackpressured(): Boolean {
+        val conn = activeConnection ?: return true
+        return conn.isVideoBackpressured()
+    }
+
     private fun handleDisconnection(reason: String) {
         Log.i(TAG, "Bluetooth disconnected: $reason")
         activeConnection = null

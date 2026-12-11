@@ -2,10 +2,8 @@ package com.bluelink.voice.video
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageFormat
 import android.graphics.Matrix
-import android.graphics.Rect
-import android.graphics.YuvImage
+import android.os.Build
 import android.util.Log
 import android.util.Size
 import androidx.camera.compose.CameraXViewfinder
@@ -28,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,27 +35,36 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 @Composable
 fun LocalVideoCameraPreview(
     useFrontCamera: Boolean,
     isStreamingActive: Boolean,
-    onEncodedFrame: (width: Int, height: Int, rotationDegrees: Int, jpegBytes: ByteArray) -> Boolean,
-    modifier: Modifier = Modifier
+    onEncodedFrame: (width: Int, height: Int, rotationDegrees: Int, encodedBytes: ByteArray) -> Boolean,
+    modifier: Modifier = Modifier,
+    isTransportBusy: () -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var surfaceRequest by remember { mutableStateOf<SurfaceRequest?>(null) }
     var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
+    val latestOnEncodedFrame by rememberUpdatedState(onEncodedFrame)
+    val latestIsTransportBusy by rememberUpdatedState(isTransportBusy)
+
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val frameEncoder = remember {
-        AdaptiveVideoFrameEncoder(onEncodedFrame = onEncodedFrame)
+        AdaptiveVideoFrameEncoder(
+            isTransportBusy = { latestIsTransportBusy() },
+            onEncodedFrame = { w, h, rot, bytes -> latestOnEncodedFrame(w, h, rot, bytes) }
+        )
     }
 
     DisposableEffect(Unit) {
         onDispose {
             analysisExecutor.shutdown()
+            frameEncoder.release()
             runCatching { boundProvider?.unbindAll() }
         }
     }
@@ -125,11 +133,23 @@ fun LocalVideoCameraPreview(
 }
 
 private class AdaptiveVideoFrameEncoder(
-    private val onEncodedFrame: (width: Int, height: Int, rotationDegrees: Int, jpegBytes: ByteArray) -> Boolean
+    private val isTransportBusy: () -> Boolean,
+    private val onEncodedFrame: (width: Int, height: Int, rotationDegrees: Int, encodedBytes: ByteArray) -> Boolean
 ) {
+    private val tierShortSides = intArrayOf(112, 144, 176)
+    private var currentTier = 1
+    private var currentQuality = 36
+    private var currentIntervalMs = 125L
     private var lastSentTimeMs = 0L
-    private var currentQuality = 46
-    private var currentIntervalMs = 140L
+    private var consecutiveSmoothFrames = 0
+
+    private var argbPixels = IntArray(0)
+    private var reusableBitmap: Bitmap? = null
+    private val outputStream = ByteArrayOutputStream(4096)
+
+    private val prevLumaSample = ByteArray(LUMA_SAMPLE_COUNT)
+    private val currLumaSample = ByteArray(LUMA_SAMPLE_COUNT)
+    private var hasPrevLumaSample = false
 
     fun processImageProxy(imageProxy: ImageProxy) {
         try {
@@ -138,48 +158,69 @@ private class AdaptiveVideoFrameEncoder(
                 return
             }
 
-            val srcW = imageProxy.width
-            val srcH = imageProxy.height
-            if (srcW <= 0 || srcH <= 0) return
-
-            // Subsample if hardware delivered larger than ~260px on short side
-            val step = when {
-                minOf(srcW, srcH) >= 480 -> 2
-                else -> 1
-            }
-            val outW = (srcW / step) and 0xFFFE
-            val outH = (srcH / step) and 0xFFFE
-            if (outW < 16 || outH < 16) return
-
-            val nv21 = yuv420ToNv21(imageProxy, outW, outH, step)
-            val stream = ByteArrayOutputStream(8192)
-            val yuvImage = YuvImage(nv21, ImageFormat.NV21, outW, outH, null)
-            if (!yuvImage.compressToJpeg(Rect(0, 0, outW, outH), currentQuality, stream)) {
+            // Skip CPU encoding completely when RFCOMM audio/video queue is congested
+            if (isTransportBusy()) {
+                onBackpressure()
                 return
             }
 
-            val jpegBytes = stream.toByteArray()
-            val sent = onEncodedFrame(
-                outW,
-                outH,
-                imageProxy.imageInfo.rotationDegrees,
-                jpegBytes
+            val srcW = imageProxy.width
+            val srcH = imageProxy.height
+            if (srcW < 16 || srcH < 16) return
+
+            // Motion-adaptive temporal skip: save Bluetooth airtime on static scenes
+            val avgLumaDelta = sampleLumaDelta(imageProxy, srcW, srcH)
+            if (hasPrevLumaSample && avgLumaDelta < STATIC_LUMA_DELTA_THRESHOLD && (now - lastSentTimeMs) < MAX_STATIC_KEYFRAME_INTERVAL_MS) {
+                return
+            }
+
+            val targetShortSide = tierShortSides[currentTier]
+            val (scaledW, scaledH) = computeScaledDimensions(srcW, srcH, targetShortSide)
+            val rotation = ((imageProxy.imageInfo.rotationDegrees % 360) + 360) % 360
+            val (outW, outH) = if (rotation == 90 || rotation == 270) {
+                scaledH to scaledW
+            } else {
+                scaledW to scaledH
+            }
+
+            val pixelCount = outW * outH
+            if (argbPixels.size < pixelCount) {
+                argbPixels = IntArray(pixelCount)
+            }
+
+            fillRotatedArgbFromYuv(
+                image = imageProxy,
+                srcW = srcW,
+                srcH = srcH,
+                scaledW = scaledW,
+                scaledH = scaledH,
+                rotationDegrees = rotation
             )
+
+            val bitmap = ensureBitmap(outW, outH)
+            bitmap.setPixels(argbPixels, 0, outW, 0, 0, outW, outH)
+
+            outputStream.reset()
+            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            if (!bitmap.compress(format, currentQuality, outputStream)) {
+                return
+            }
+
+            val encodedBytes = outputStream.toByteArray()
+            // Rotation is baked into pixel coordinates during downscaling so receiver avoids extra rotate/copy
+            val sent = onEncodedFrame(outW, outH, 0, encodedBytes)
             if (sent) {
                 lastSentTimeMs = now
-                // Adapt quality and fps smoothly to protect Bluetooth RFCOMM voice audio
-                if (jpegBytes.size > 6500) {
-                    currentQuality = (currentQuality - 4).coerceAtLeast(32)
-                    currentIntervalMs = 200L
-                } else if (jpegBytes.size < 3200) {
-                    currentQuality = (currentQuality + 2).coerceAtMost(54)
-                    currentIntervalMs = 135L
-                } else {
-                    currentIntervalMs = 155L
-                }
+                currLumaSample.copyInto(prevLumaSample)
+                hasPrevLumaSample = true
+                adaptAfterSend(encodedBytes.size)
             } else {
-                // Transport busy: back off slightly
-                currentIntervalMs = 220L
+                onBackpressure()
             }
         } catch (e: Exception) {
             Log.w("AdaptiveVideoEncoder", "Frame encode error: ${e.message}")
@@ -188,12 +229,87 @@ private class AdaptiveVideoFrameEncoder(
         }
     }
 
-    private fun yuv420ToNv21(
+    private fun adaptAfterSend(payloadBytes: Int) {
+        when {
+            payloadBytes > TARGET_MAX_FRAME_BYTES -> {
+                consecutiveSmoothFrames = 0
+                currentQuality = (currentQuality - 5).coerceAtLeast(MIN_WEBP_QUALITY)
+                if (currentQuality <= 26 && currentTier > 0) {
+                    currentTier--
+                }
+                currentIntervalMs = 185L
+            }
+            payloadBytes < TARGET_IDEAL_FRAME_BYTES -> {
+                consecutiveSmoothFrames++
+                currentQuality = (currentQuality + 2).coerceAtMost(MAX_WEBP_QUALITY)
+                if (consecutiveSmoothFrames >= 6 && currentTier < tierShortSides.lastIndex) {
+                    currentTier++
+                    consecutiveSmoothFrames = 0
+                }
+                currentIntervalMs = 105L
+            }
+            else -> {
+                consecutiveSmoothFrames = (consecutiveSmoothFrames + 1).coerceAtMost(6)
+                currentIntervalMs = 125L
+            }
+        }
+    }
+
+    private fun onBackpressure() {
+        consecutiveSmoothFrames = 0
+        currentQuality = (currentQuality - 4).coerceAtLeast(MIN_WEBP_QUALITY)
+        if (currentQuality <= 28 && currentTier > 0) {
+            currentTier--
+        }
+        currentIntervalMs = 240L
+    }
+
+    private fun sampleLumaDelta(image: ImageProxy, srcW: Int, srcH: Int): Int {
+        val yPlane = image.planes[0]
+        val yBuf = yPlane.buffer
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        val yLimit = yBuf.limit()
+
+        var idx = 0
+        var deltaSum = 0
+        for (gy in 0 until LUMA_GRID_SIZE) {
+            val sy = ((gy * 2 + 1) * srcH) / (LUMA_GRID_SIZE * 2)
+            val rowBase = sy * yRowStride
+            for (gx in 0 until LUMA_GRID_SIZE) {
+                val sx = ((gx * 2 + 1) * srcW) / (LUMA_GRID_SIZE * 2)
+                val offset = (rowBase + sx * yPixelStride).coerceIn(0, yLimit - 1)
+                val luma = yBuf.get(offset).toInt() and 0xFF
+                currLumaSample[idx] = luma.toByte()
+                if (hasPrevLumaSample) {
+                    deltaSum += abs(luma - (prevLumaSample[idx].toInt() and 0xFF))
+                }
+                idx++
+            }
+        }
+        return if (hasPrevLumaSample) deltaSum / LUMA_SAMPLE_COUNT else Int.MAX_VALUE
+    }
+
+    private fun computeScaledDimensions(srcW: Int, srcH: Int, targetShortSide: Int): Pair<Int, Int> {
+        return if (srcW <= srcH) {
+            val w = targetShortSide.coerceAtMost(srcW).coerceAtLeast(16) and 0xFFFE
+            val h = ((srcH * w) / srcW).coerceAtLeast(16) and 0xFFFE
+            w to h
+        } else {
+            val h = targetShortSide.coerceAtMost(srcH).coerceAtLeast(16) and 0xFFFE
+            val w = ((srcW * h) / srcH).coerceAtLeast(16) and 0xFFFE
+            w to h
+        }
+    }
+
+    private fun fillRotatedArgbFromYuv(
         image: ImageProxy,
-        outW: Int,
-        outH: Int,
-        step: Int
-    ): ByteArray {
+        srcW: Int,
+        srcH: Int,
+        scaledW: Int,
+        scaledH: Int,
+        rotationDegrees: Int
+    ) {
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
@@ -209,34 +325,100 @@ private class AdaptiveVideoFrameEncoder(
         val vRowStride = vPlane.rowStride
         val vPixelStride = vPlane.pixelStride
 
-        val nv21 = ByteArray(outW * outH * 3 / 2)
-        var pos = 0
-        for (row in 0 until outH) {
-            val srcRowOffset = (row * step) * yRowStride
-            for (col in 0 until outW) {
-                nv21[pos++] = yBuf.get(srcRowOffset + (col * step) * yPixelStride)
-            }
+        val yLimit = yBuf.limit()
+        val uLimit = uBuf.limit()
+        val vLimit = vBuf.limit()
+        val maxUvW = (srcW / 2 - 1).coerceAtLeast(0)
+        val maxUvH = (srcH / 2 - 1).coerceAtLeast(0)
+
+        val (outW, outH) = if (rotationDegrees == 90 || rotationDegrees == 270) {
+            scaledH to scaledW
+        } else {
+            scaledW to scaledH
         }
 
-        val chromaH = outH / 2
-        val chromaW = outW / 2
-        for (row in 0 until chromaH) {
-            val srcChromaRow = row * step
-            val vRowOffset = srcChromaRow * vRowStride
-            val uRowOffset = srcChromaRow * uRowStride
-            for (col in 0 until chromaW) {
-                val srcChromaCol = col * step
-                nv21[pos++] = vBuf.get(vRowOffset + srcChromaCol * vPixelStride)
-                nv21[pos++] = uBuf.get(uRowOffset + srcChromaCol * uPixelStride)
+        var outIdx = 0
+        for (oy in 0 until outH) {
+            for (ox in 0 until outW) {
+                val dx: Int
+                val dy: Int
+                when (rotationDegrees) {
+                    90 -> {
+                        dx = oy
+                        dy = scaledH - 1 - ox
+                    }
+                    180 -> {
+                        dx = scaledW - 1 - ox
+                        dy = scaledH - 1 - oy
+                    }
+                    270 -> {
+                        dx = scaledW - 1 - oy
+                        dy = ox
+                    }
+                    else -> {
+                        dx = ox
+                        dy = oy
+                    }
+                }
+
+                val srcX = ((dx * srcW) / scaledW).coerceIn(0, srcW - 1)
+                val srcY = ((dy * srcH) / scaledH).coerceIn(0, srcH - 1)
+                val uvX = (srcX ushr 1).coerceIn(0, maxUvW)
+                val uvY = (srcY ushr 1).coerceIn(0, maxUvH)
+
+                val yOffset = (srcY * yRowStride + srcX * yPixelStride).coerceIn(0, yLimit - 1)
+                val uOffset = (uvY * uRowStride + uvX * uPixelStride).coerceIn(0, uLimit - 1)
+                val vOffset = (uvY * vRowStride + uvX * vPixelStride).coerceIn(0, vLimit - 1)
+
+                val yVal = (yBuf.get(yOffset).toInt() and 0xFF) - 16
+                val uVal = (uBuf.get(uOffset).toInt() and 0xFF) - 128
+                val vVal = (vBuf.get(vOffset).toInt() and 0xFF) - 128
+
+                val y1192 = if (yVal < 0) 0 else 1192 * yVal
+                val r = ((y1192 + 1634 * vVal) shr 10).coerceIn(0, 255)
+                val g = ((y1192 - 833 * vVal - 400 * uVal) shr 10).coerceIn(0, 255)
+                val b = ((y1192 + 2066 * uVal) shr 10).coerceIn(0, 255)
+
+                argbPixels[outIdx++] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
-        return nv21
+    }
+
+    private fun ensureBitmap(width: Int, height: Int): Bitmap {
+        val existing = reusableBitmap
+        if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
+            return existing
+        }
+        existing?.recycle()
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+            reusableBitmap = it
+        }
+    }
+
+    fun release() {
+        reusableBitmap?.recycle()
+        reusableBitmap = null
+        argbPixels = IntArray(0)
+    }
+
+    companion object {
+        private const val LUMA_GRID_SIZE = 8
+        private const val LUMA_SAMPLE_COUNT = LUMA_GRID_SIZE * LUMA_GRID_SIZE
+        private const val STATIC_LUMA_DELTA_THRESHOLD = 3
+        private const val MAX_STATIC_KEYFRAME_INTERVAL_MS = 700L
+        private const val TARGET_IDEAL_FRAME_BYTES = 1400
+        private const val TARGET_MAX_FRAME_BYTES = 2600
+        private const val MIN_WEBP_QUALITY = 22
+        private const val MAX_WEBP_QUALITY = 46
     }
 }
 
 fun decodeRemoteVideoBitmap(frame: AssembledVideoFrame): Bitmap? {
     return runCatching {
-        val raw = BitmapFactory.decodeByteArray(frame.imageBytes, 0, frame.imageBytes.size)
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val raw = BitmapFactory.decodeByteArray(frame.imageBytes, 0, frame.imageBytes.size, options)
             ?: return null
         val rot = ((frame.rotationDegrees % 360) + 360) % 360
         if (rot == 0) {

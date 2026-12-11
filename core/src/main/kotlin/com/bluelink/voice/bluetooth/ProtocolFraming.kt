@@ -78,11 +78,17 @@ object ProtocolFraming {
     /**
      * Serializes and writes a [ProtocolMessage] to [outputStream].
      */
-    fun writeMessage(outputStream: OutputStream, message: ProtocolMessage) {
+    fun writeMessage(
+        outputStream: OutputStream,
+        message: ProtocolMessage,
+        flush: Boolean = true
+    ) {
         val serialized = message.serialize()
         synchronized(outputStream) {
             outputStream.write(serialized)
-            outputStream.flush()
+            if (flush) {
+                outputStream.flush()
+            }
         }
     }
 }

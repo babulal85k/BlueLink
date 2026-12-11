@@ -122,7 +122,8 @@ fun MainNavigation(
                         incomingVideoFrames = viewModel.incomingVideoFrames,
                         onSendVideoFrame = { w, h, rot, bytes ->
                             viewModel.sendVideoFrame(w, h, rot, bytes)
-                        }
+                        },
+                        isVideoBackpressured = { viewModel.isVideoBackpressured() }
                     )
                 }
             }
