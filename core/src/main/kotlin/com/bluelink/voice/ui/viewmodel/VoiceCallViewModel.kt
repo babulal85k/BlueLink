@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.bluelink.voice.bluetooth.AutoConnectSettings
 import com.bluelink.voice.calling.CallMode
 import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.calling.PttState
@@ -39,6 +40,7 @@ class VoiceCallViewModel(
     val pairedDevices: StateFlow<List<BluetoothDeviceModel>> = repository.pairedDevices
     val discoveredDevices: StateFlow<List<BluetoothDeviceModel>> = repository.discoveredDevices
     val connectionState: StateFlow<BluetoothConnectionState> = repository.connectionState
+    val autoConnectSettings: StateFlow<AutoConnectSettings> = repository.autoConnectSettings
 
     val callState: StateFlow<CallState> = callManager.callState
     val callMode: StateFlow<CallMode> = callManager.callMode
@@ -75,6 +77,7 @@ class VoiceCallViewModel(
             repository.refreshPairedDevices()
             repository.startServer()
             BluetoothServerService.startIfAllowed(context)
+            repository.triggerAutoConnect(clearCooldown = false)
         }
     }
 
@@ -187,6 +190,18 @@ class VoiceCallViewModel(
 
     fun revokeAuthorizedDevice(address: String) {
         callManager.authorizedStorage.revokeDevice(address)
+    }
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        repository.setAutoConnectEnabled(enabled)
+    }
+
+    fun setDeviceAutoConnectEnabled(address: String, enabled: Boolean) {
+        repository.setDeviceAutoConnectEnabled(address, enabled)
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        repository.setAutoReconnectEnabled(enabled)
     }
 }
 

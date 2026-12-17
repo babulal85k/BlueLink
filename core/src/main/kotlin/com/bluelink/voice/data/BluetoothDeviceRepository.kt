@@ -1,5 +1,6 @@
 package com.bluelink.voice.data
 
+import com.bluelink.voice.bluetooth.AutoConnectSettings
 import com.bluelink.voice.bluetooth.BluetoothController
 import com.bluelink.voice.common.BluetoothConnectionState
 import com.bluelink.voice.common.BluetoothDeviceModel
@@ -15,6 +16,7 @@ class BluetoothDeviceRepository(
     val discoveredDevices: StateFlow<List<BluetoothDeviceModel>> = bluetoothController.discoveredDevices
     val connectionState: StateFlow<BluetoothConnectionState> = bluetoothController.connectionState
     val errorMessage: SharedFlow<String> = bluetoothController.errorMessage
+    val autoConnectSettings: StateFlow<AutoConnectSettings> = bluetoothController.autoConnectSettings
 
     fun refreshPairedDevices() {
         bluetoothController.refreshPairedDevices()
@@ -42,5 +44,21 @@ class BluetoothDeviceRepository(
 
     fun disconnect() {
         bluetoothController.disconnect()
+    }
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        bluetoothController.setAutoConnectEnabled(enabled)
+    }
+
+    fun setDeviceAutoConnectEnabled(address: String, enabled: Boolean) {
+        bluetoothController.setDeviceAutoConnectEnabled(address, enabled)
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        bluetoothController.setAutoReconnectEnabled(enabled)
+    }
+
+    fun triggerAutoConnect(clearCooldown: Boolean = false) {
+        bluetoothController.triggerAutoConnect(clearCooldown)
     }
 }

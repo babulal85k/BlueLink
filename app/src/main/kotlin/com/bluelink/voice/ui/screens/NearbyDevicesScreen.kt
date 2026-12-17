@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.ui.components.DeviceItem
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 
@@ -45,6 +46,7 @@ import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 fun NearbyDevicesScreen(
     viewModel: VoiceCallViewModel,
     onRequestPermissions: () -> Unit = {},
+    onOpenContactChat: (BluetoothDeviceModel) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -152,7 +154,7 @@ fun NearbyDevicesScreen(
                         letterSpacing = 1.sp
                     )
                     Text(
-                        text = "${discoveredDevices.size} devices discovered",
+                        text = "${discoveredDevices.size} call-capable devices found",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -235,7 +237,10 @@ fun NearbyDevicesScreen(
                     onConnectClick = { viewModel.connectDevice(device) },
                     onCallClick = { viewModel.startCall(device) },
                     onVideoCallClick = { viewModel.startVideoCall(device) },
-                    onPairClick = { viewModel.pairDevice(device) }
+                    onPairClick = { viewModel.pairDevice(device) },
+                    onCardClick = if (device.isBonded) {
+                        { onOpenContactChat(device) }
+                    } else null
                 )
             }
         }

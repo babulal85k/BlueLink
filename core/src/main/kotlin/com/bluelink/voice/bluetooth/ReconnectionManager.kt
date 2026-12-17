@@ -29,7 +29,14 @@ class ReconnectionManager(
     val status: StateFlow<ReconnectionStatus> = _status.asStateFlow()
 
     private var retryJob: Job? = null
+    @Volatile
     var isAutoReconnectEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) {
+                cancel()
+            }
+        }
     var maxAttempts: Int = 4
 
     fun onUnexpectedDisconnect(lastDevice: BluetoothDeviceModel?) {
@@ -40,10 +47,11 @@ class ReconnectionManager(
             var attempt = 1
             var delayMs = 1500L
 
-            while (isActive && attempt <= maxAttempts) {
+            while (isActive && isAutoReconnectEnabled && attempt <= maxAttempts) {
                 _status.value = ReconnectionStatus.Reconnecting(lastDevice, attempt, maxAttempts)
                 delay(delayMs)
 
+                if (!isAutoReconnectEnabled) break
                 connectAction(lastDevice)
 
                 // Wait for connection outcome
@@ -53,7 +61,11 @@ class ReconnectionManager(
             }
 
             if (_status.value is ReconnectionStatus.Reconnecting) {
-                _status.value = ReconnectionStatus.Failed(lastDevice, maxAttempts)
+                _status.value = if (isAutoReconnectEnabled) {
+                    ReconnectionStatus.Failed(lastDevice, maxAttempts)
+                } else {
+                    ReconnectionStatus.Idle
+                }
             }
         }
     }

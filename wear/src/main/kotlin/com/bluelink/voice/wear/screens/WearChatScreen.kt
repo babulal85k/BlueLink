@@ -21,7 +21,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Shield
@@ -64,6 +66,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TitleCard
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
@@ -100,6 +103,7 @@ fun WearChatScreen(
     val isEncrypted by viewModel.isEncryptedSessionReady.collectAsStateWithLifecycle()
     val isAuthorized by viewModel.isPeerAuthorized.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
+    val autoConnectSettings by viewModel.autoConnectSettings.collectAsStateWithLifecycle()
     val selectedPeer by viewModel.selectedPeer.collectAsStateWithLifecycle()
     val unreadCounts by viewModel.unreadCounts.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -117,10 +121,17 @@ fun WearChatScreen(
         isPeerAuthorized = isAuthorized,
         pairedDevices = pairedDevices,
         selectedPeer = selectedPeer,
+        isSelectedAutoConnectEnabled = selectedPeer?.let { autoConnectSettings.isDeviceEnabled(it.address) } == true,
         unreadCounts = unreadCounts,
         messages = messages,
         onSelectPeer = { viewModel.selectPeer(it) },
         onConnect = { viewModel.connectToSelectedPeer() },
+        onDisconnect = { viewModel.disconnectPeer() },
+        onVoiceCall = { viewModel.startVoiceCallWithSelected() },
+        onVideoCall = { viewModel.startVideoCallWithSelected() },
+        onToggleAutoConnect = { enabled ->
+            selectedPeer?.let { viewModel.setDeviceAutoConnectEnabled(it.address, enabled) }
+        },
         onVerifyPeer = { viewModel.verifyCurrentPeer() },
         onSendText = { viewModel.sendText(it) },
         onClearChat = { viewModel.clearCurrentChat() }
@@ -140,13 +151,19 @@ fun WearChatContent(
     onConnect: () -> Unit,
     onVerifyPeer: () -> Unit,
     onSendText: (String) -> Boolean,
-    onClearChat: () -> Unit
+    onClearChat: () -> Unit,
+    isSelectedAutoConnectEnabled: Boolean = false,
+    onDisconnect: () -> Unit = {},
+    onVoiceCall: () -> Unit = {},
+    onVideoCall: () -> Unit = {},
+    onToggleAutoConnect: (Boolean) -> Unit = {}
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
 
     var showReplyDialog by remember { mutableStateOf(false) }
     var showPeerPicker by remember { mutableStateOf(false) }
+    var showContactInfo by remember { mutableStateOf(false) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var customReplyText by remember { mutableStateOf("") }
 
@@ -212,7 +229,9 @@ fun WearChatContent(
 
             item {
                 FilledTonalButton(
-                    onClick = { showPeerPicker = true },
+                    onClick = {
+                        if (selectedPeer != null) showContactInfo = true else showPeerPicker = true
+                    },
                     icon = {
                         Icon(
                             imageVector = Icons.Default.People,
@@ -222,17 +241,17 @@ fun WearChatContent(
                     },
                     label = {
                         Text(
-                            text = selectedPeer?.name?.ifBlank { selectedPeer.address } ?: "Choose Peer",
+                            text = selectedPeer?.name?.ifBlank { selectedPeer.address } ?: "Choose Contact",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     secondaryLabel = {
                         val status = when {
-                            isConnectedToSelected && isEncryptedSessionReady -> "Connected • E2EE"
-                            isConnectedToSelected -> "Connected"
-                            selectedPeer != null -> "Tap to switch • Connect"
-                            else -> "No paired peers"
+                            isConnectedToSelected && isEncryptedSessionReady -> "Online • E2EE • Info"
+                            isConnectedToSelected -> "Connected • Contact info"
+                            selectedPeer != null -> "Offline • Tap for info"
+                            else -> "No paired contacts"
                         }
                         Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
@@ -523,11 +542,120 @@ fun WearChatContent(
         }
     }
 
+    // WhatsApp-style Contact Info & Actions Dialog
+    AlertDialog(
+        visible = showContactInfo && selectedPeer != null,
+        onDismissRequest = { showContactInfo = false },
+        title = {
+            Text(
+                text = selectedPeer?.name?.ifBlank { selectedPeer.address }.orEmpty(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Text(
+                text = selectedPeer?.address.orEmpty(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        edgeButton = {
+            AlertDialogDefaults.EdgeButton(onClick = { showContactInfo = false }) {
+                Text("Close")
+            }
+        }
+    ) {
+        if (selectedPeer != null) {
+            item {
+                Button(
+                    onClick = {
+                        showContactInfo = false
+                        onVoiceCall()
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Call,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = { Text("Voice Call") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                FilledTonalButton(
+                    onClick = {
+                        showContactInfo = false
+                        onVideoCall()
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Videocam,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = { Text("Video Call") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                FilledTonalButton(
+                    onClick = {
+                        showContactInfo = false
+                        if (isConnectedToSelected) onDisconnect() else onConnect()
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Link,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = { Text(if (isConnectedToSelected) "Disconnect" else "Connect") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                SwitchButton(
+                    checked = isSelectedAutoConnectEnabled,
+                    onCheckedChange = onToggleAutoConnect,
+                    label = { Text("Auto-Connect") },
+                    secondaryLabel = {
+                        Text(if (isSelectedAutoConnectEnabled) "Enabled" else "Disabled")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (pairedDevices.size > 1) {
+                item {
+                    FilledTonalButton(
+                        onClick = {
+                            showContactInfo = false
+                            showPeerPicker = true
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.People,
+                                contentDescription = null,
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
+                            )
+                        },
+                        label = { Text("Switch Contact") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
     // Peer Picker Dialog
     AlertDialog(
         visible = showPeerPicker,
         onDismissRequest = { showPeerPicker = false },
-        title = { Text("Chat Peer", maxLines = 1) },
+        title = { Text("Contacts", maxLines = 1) },
         edgeButton = {
             AlertDialogDefaults.EdgeButton(onClick = { showPeerPicker = false }) {
                 Text("Close")

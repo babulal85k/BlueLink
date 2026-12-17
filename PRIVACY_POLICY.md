@@ -1,6 +1,6 @@
 # Privacy Policy for BlueLink
 
-**Last updated**: December 8, 2026
+**Last updated**: December 16, 2026
 
 **BlueLink** ("the Application", "we", "us", or "our") is developed and maintained by **Babu Lal Mandal** ("Developer"). This Privacy Policy describes how the Application handles information on Android phones and Wear OS watches.
 
@@ -37,13 +37,13 @@ The Application requests only the runtime permissions necessary for user-initiat
 - **Location Exemption (`neverForLocation`)**: On Android 12+, `BLUETOOTH_SCAN` declares `android:usesPermissionFlags="neverForLocation"` because Bluetooth scanning itself is used strictly for peer discovery and RSSI distance estimation—not to infer physical geolocation.
 
 ### E. Foreground Services & Notifications (`FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`)
-- **Purpose**: Keeps active voice/video calls and live Find location sharing running reliably while the screen is off or you switch apps, with persistent user-visible notifications and quick Mute / End Call / Stop Sharing controls. `USE_FULL_SCREEN_INTENT` displays incoming call alerts on the lock screen.
+- **Purpose**: Keeps active voice/video calls, active Bluetooth device connections (or user-enabled Auto-Connect sessions), and live Find location sharing running reliably while the screen is off or you switch apps, with persistent user-visible notifications and quick Mute / End Call / Stop Sharing / Disconnect controls. `USE_FULL_SCREEN_INTENT` displays incoming call alerts on the lock screen.
 
 ---
 
 ## 3. Local Storage & Offline Maps
 
-- **Authorized Peer Keys**: Public keys and Bluetooth names of verified devices are stored locally in private `SharedPreferences` so you can see and revoke trusted peers at any time in Settings.
+- **Authorized Peer Keys & Connection Preferences**: Public keys, Bluetooth names of verified devices, and local Auto-Connect / Auto-Reconnect preferences are stored locally in private `SharedPreferences` (`android:allowBackup="false"` disables cloud backup). You can revoke trusted peers or turn off Auto-Connect at any time in Settings or Paired Devices.
 - **Encrypted Chat & Media**: Chat messages and shared media clips are stored only on your device in private app storage; you can delete chat history at any time.
 - **Offline Street Maps (`.mbtiles`)**: When you import an `.mbtiles` street map package from device storage using the Android document picker, the map file is copied into private app storage and rendered 100% offline with MapLibre Native (`ConnectivityReceiver` disabled). Map data uses OpenStreetMap attribution when OSM-derived packages are loaded.
 

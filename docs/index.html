@@ -110,7 +110,7 @@
         <div class="header">
             <span class="badge">100% Offline • Zero Server Collection</span>
             <h1>Privacy Policy for BlueLink</h1>
-            <p class="date">Last updated: December 8, 2026</p>
+            <p class="date">Last updated: December 16, 2026</p>
         </div>
 
         <div class="highlight-box">
@@ -144,11 +144,11 @@
         Used to discover nearby BlueLink devices, establish user-approved Bluetooth connections, and estimate local BLE proximity RSSI using rotating ephemeral tokens. We declare <code>android:usesPermissionFlags="neverForLocation"</code> on Android 12+ because Bluetooth scanning is never used to infer geolocation.</p>
 
         <p><strong>E. Foreground Services &amp; Call Alerts (<code>FOREGROUND_SERVICE_MICROPHONE</code>, <code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code>, <code>FOREGROUND_SERVICE_LOCATION</code>, <code>POST_NOTIFICATIONS</code>, <code>USE_FULL_SCREEN_INTENT</code>)</strong><br>
-        Keeps active calls and live Find sharing reliable when switching apps or locking the screen, with persistent user-visible notifications, quick Mute/End/Stop controls, and lock-screen incoming call notifications.</p>
+        Keeps active calls, active Bluetooth device connections (or user-enabled Auto-Connect sessions), and live Find sharing reliable when switching apps or locking the screen, with persistent user-visible notifications, quick Mute/End/Stop/Disconnect controls, and lock-screen incoming call notifications.</p>
 
         <h2>4. Local Storage &amp; Offline Maps</h2>
         <ul>
-            <li><strong>Trusted Peer Keys:</strong> Cryptographic public keys of verified peers are stored locally in private <code>SharedPreferences</code> and can be revoked anytime in Settings.</li>
+            <li><strong>Trusted Peer Keys &amp; Preferences:</strong> Cryptographic public keys of verified peers and local Auto-Connect preferences are stored strictly on-device in private <code>SharedPreferences</code> (with cloud Auto Backup disabled) and can be revoked or turned off anytime in Settings.</li>
             <li><strong>Chat &amp; Media Files:</strong> Messages and shared media clips remain exclusively in private local app storage on your devices.</li>
             <li><strong>Offline Maps (<code>.mbtiles</code>):</strong> User-imported street map packages are copied to local app storage and rendered offline using MapLibre Native with network connectivity disabled.</li>
         </ul>

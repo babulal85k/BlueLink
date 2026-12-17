@@ -93,6 +93,13 @@ class CallManager(
     private var audioPlayer: AudioPlayer? = null
 
     init {
+        bluetoothController.setAuthorizedAddressesProvider {
+            authorizedStorage.authorizedDevices.value
+                .filter { it.isVerified }
+                .map { it.address }
+                .toSet()
+        }
+
         // Collect incoming Bluetooth messages
         scope.launch {
             bluetoothController.incomingMessages.collect { message ->
@@ -402,9 +409,9 @@ class CallManager(
         )
         callController.onNegotiationComplete(device, _callMode.value)
 
+        startForegroundService(device.name, isVideo = isVideo)
         audioRouteManager.initializeCallAudio()
         startAudioEngines()
-        startForegroundService(device.name, isVideo = isVideo)
 
         // Call duration timer
         timerJob?.cancel()

@@ -17,6 +17,7 @@ val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim
 val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
 val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
 val hasReleaseSigning = releaseStorePath.isNotEmpty() &&
+  file(releaseStorePath).exists() &&
   releaseStorePassword.isNotEmpty() &&
   releaseKeyAlias.isNotEmpty() &&
   releaseKeyPassword.isNotEmpty()
@@ -28,9 +29,9 @@ android {
   defaultConfig {
     applicationId = "com.bluelink.voice"
     minSdk = 29
-    targetSdk = 36
-    versionCode = 1006
-    versionName = "2.1-wear"
+    targetSdk = 37
+    versionCode = 1007
+    versionName = "3.0-wear"
   }
 
   signingConfigs {

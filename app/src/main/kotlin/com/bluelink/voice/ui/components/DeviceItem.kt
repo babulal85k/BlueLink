@@ -1,6 +1,7 @@
 package com.bluelink.voice.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,11 +23,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,10 +49,23 @@ fun DeviceItem(
     onConnectClick: () -> Unit,
     onPairClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onVideoCallClick: (() -> Unit)? = null
+    onVideoCallClick: (() -> Unit)? = null,
+    onCardClick: (() -> Unit)? = null,
+    isAutoConnectEnabled: Boolean? = null,
+    onAutoConnectToggle: ((Boolean) -> Unit)? = null
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onCardClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onCardClick)
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (device.isConnected) {
@@ -60,12 +76,13 @@ fun DeviceItem(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Leading Icon
             val iconBg = if (device.isConnected) {
                 MaterialTheme.colorScheme.primary
@@ -177,6 +194,43 @@ fun DeviceItem(
                     Icon(Icons.Default.Call, contentDescription = "Call", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Call", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+            if (device.isBonded && isAutoConnectEnabled != null && onAutoConnectToggle != null) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-connect",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (isAutoConnectEnabled) {
+                                "Will connect automatically when available"
+                            } else {
+                                "Manual connection only"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = isAutoConnectEnabled,
+                        onCheckedChange = onAutoConnectToggle
+                    )
                 }
             }
         }

@@ -30,6 +30,7 @@ object Constants {
 
     // Notification channels & IDs
     const val NOTIFICATION_CHANNEL_ID = "bluelink_call_channel"
+    const val SERVICE_NOTIFICATION_CHANNEL_ID = "bluelink_service_channel"
     const val INCOMING_CALL_CHANNEL_ID = "bluelink_incoming_call_channel"
     const val FIND_NOTIFICATION_CHANNEL_ID = "bluelink_find_channel"
     const val NOTIFICATION_ID = 1001

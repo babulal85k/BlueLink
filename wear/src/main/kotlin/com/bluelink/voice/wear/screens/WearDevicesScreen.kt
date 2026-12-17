@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Call
@@ -37,17 +38,22 @@ import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TitleCard
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import com.bluelink.voice.bluetooth.AutoConnectSettings
+import com.bluelink.voice.chat.ChatContactSummary
 import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
+import com.bluelink.voice.wear.viewmodel.WearChatViewModel
 
 @Composable
 fun WearNearbyDevicesScreen(
     viewModel: VoiceCallViewModel,
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    onOpenContactChat: (BluetoothDeviceModel) -> Unit = {}
 ) {
     val isDiscovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
@@ -71,27 +77,39 @@ fun WearNearbyDevicesScreen(
         onCallDevice = { viewModel.startCall(it) },
         onVideoCallDevice = { viewModel.startVideoCall(it) },
         onConnectDevice = { viewModel.connectDevice(it) },
-        onPairDevice = { viewModel.pairDevice(it) }
+        onPairDevice = { viewModel.pairDevice(it) },
+        onOpenContactChat = onOpenContactChat
     )
 }
 
 @Composable
 fun WearPairedDevicesScreen(
-    viewModel: VoiceCallViewModel
+    viewModel: VoiceCallViewModel,
+    chatViewModel: WearChatViewModel,
+    onOpenContactChat: (BluetoothDeviceModel) -> Unit
 ) {
-    val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
+    val contacts by chatViewModel.contacts.collectAsStateWithLifecycle()
+    val autoConnectSettings by viewModel.autoConnectSettings.collectAsStateWithLifecycle()
 
     WearDeviceListContent(
-        header = "Paired",
-        emptyTitle = "No paired devices",
+        header = "Contacts",
+        emptyTitle = "No paired contacts",
         emptySubtitle = "Pair via Nearby or watch Bluetooth settings",
-        devices = pairedDevices,
+        devices = contacts.map { it.device },
+        contactByAddress = contacts.associateBy { it.device.address },
         edgeLabel = "Refresh",
         onEdgeClick = { viewModel.refreshPairedDevices() },
         onCallDevice = { viewModel.startCall(it) },
         onVideoCallDevice = { viewModel.startVideoCall(it) },
         onConnectDevice = { viewModel.connectDevice(it) },
-        onPairDevice = { viewModel.pairDevice(it) }
+        onPairDevice = { viewModel.pairDevice(it) },
+        autoConnectSettings = autoConnectSettings,
+        onToggleGlobalAutoConnect = { viewModel.setAutoConnectEnabled(it) },
+        onToggleDeviceAutoConnect = { address, enabled ->
+            viewModel.setDeviceAutoConnectEnabled(address, enabled)
+        },
+        onOpenContactChat = onOpenContactChat,
+        openBondedDirectlyToChat = true
     )
 }
 
@@ -106,7 +124,13 @@ private fun WearDeviceListContent(
     onCallDevice: (BluetoothDeviceModel) -> Unit,
     onVideoCallDevice: (BluetoothDeviceModel) -> Unit,
     onConnectDevice: (BluetoothDeviceModel) -> Unit,
-    onPairDevice: (BluetoothDeviceModel) -> Unit
+    onPairDevice: (BluetoothDeviceModel) -> Unit,
+    contactByAddress: Map<String, ChatContactSummary> = emptyMap(),
+    autoConnectSettings: AutoConnectSettings? = null,
+    onToggleGlobalAutoConnect: ((Boolean) -> Unit)? = null,
+    onToggleDeviceAutoConnect: ((String, Boolean) -> Unit)? = null,
+    onOpenContactChat: ((BluetoothDeviceModel) -> Unit)? = null,
+    openBondedDirectlyToChat: Boolean = false
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
@@ -158,6 +182,41 @@ private fun WearDeviceListContent(
                 }
             }
 
+            if (autoConnectSettings != null && onToggleGlobalAutoConnect != null) {
+                item {
+                    SwitchButton(
+                        checked = autoConnectSettings.isAutoConnectEnabled,
+                        onCheckedChange = onToggleGlobalAutoConnect,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.BluetoothConnected,
+                                contentDescription = null,
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "Auto-Connect",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        secondaryLabel = {
+                            Text(
+                                text = if (autoConnectSettings.isAutoConnectEnabled) "On for paired peers" else "Tap to enable",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    )
+                }
+            }
+
             if (devices.isEmpty()) {
                 item {
                     TitleCard(
@@ -184,8 +243,15 @@ private fun WearDeviceListContent(
                 }
             } else {
                 items(devices, key = { it.address }) { device ->
+                    val contact = contactByAddress[device.address]
                     Button(
-                        onClick = { selectedDevice = device },
+                        onClick = {
+                            if (device.isBonded && openBondedDirectlyToChat && onOpenContactChat != null) {
+                                onOpenContactChat(device)
+                            } else {
+                                selectedDevice = device
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = if (device.isConnected) {
@@ -198,16 +264,24 @@ private fun WearDeviceListContent(
                             )
                         },
                         label = {
+                            val title = device.name.ifBlank { "Bluetooth Device" }
+                            val suffix = if ((contact?.unreadCount ?: 0) > 0) " (${contact!!.unreadCount})" else ""
                             Text(
-                                text = device.name.ifBlank { "Bluetooth Device" },
+                                text = "$title$suffix",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         secondaryLabel = {
+                            val isAutoEnabled = autoConnectSettings?.isDeviceEnabled(device.address) == true
                             val status = when {
-                                device.isConnected -> "Connected"
-                                device.isBonded -> "Paired • Tap to call"
+                                contact != null && contact.unreadCount > 0 ->
+                                    "${contact.unreadCount} new • ${contact.lastMessagePreview}"
+                                contact?.lastMessage != null -> contact.lastMessagePreview
+                                device.isConnected -> "Connected • Tap to chat"
+                                device.isBonded && openBondedDirectlyToChat && isAutoEnabled -> "Auto-connect • Tap to chat"
+                                device.isBonded && openBondedDirectlyToChat -> "Tap to chat"
+                                device.isBonded -> "Paired • Tap for actions"
                                 else -> "Tap to pair"
                             }
                             Text(
@@ -260,8 +334,27 @@ private fun WearDeviceListContent(
     ) {
         if (activeDevice != null) {
             if (activeDevice.isBonded) {
+                if (onOpenContactChat != null) {
+                    item {
+                        Button(
+                            onClick = {
+                                onOpenContactChat(activeDevice)
+                                selectedDevice = null
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                                )
+                            },
+                            label = { Text("Open Chat") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
                 item {
-                    Button(
+                    FilledTonalButton(
                         onClick = {
                             onCallDevice(activeDevice)
                             selectedDevice = null
@@ -310,6 +403,22 @@ private fun WearDeviceListContent(
                         label = { Text("Connect Only") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+                if (autoConnectSettings != null && onToggleDeviceAutoConnect != null) {
+                    val deviceAutoEnabled = autoConnectSettings.isDeviceEnabled(activeDevice.address)
+                    item {
+                        SwitchButton(
+                            checked = deviceAutoEnabled,
+                            onCheckedChange = { enabled ->
+                                onToggleDeviceAutoConnect(activeDevice.address, enabled)
+                            },
+                            label = { Text("Auto-Connect") },
+                            secondaryLabel = {
+                                Text(if (deviceAutoEnabled) "Enabled for this peer" else "Disabled")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             } else {
                 item {

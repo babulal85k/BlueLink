@@ -132,7 +132,7 @@ BlueLink/
 - **JDK**: Java 17 toolchain
 - **Kotlin**: `2.3.20`
 - **Minimum SDK**: Android 10 (API 29)
-- **Target SDK**: Android 16 (API 36) / Compile SDK 37
+- **Target SDK**: Android 17 (API 37) / Compile SDK 37
 
 ---
 

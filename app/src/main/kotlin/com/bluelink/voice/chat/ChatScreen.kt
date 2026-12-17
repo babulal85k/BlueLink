@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +40,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -60,6 +61,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +71,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,10 +93,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,22 +107,27 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.ui.components.ContactAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
-private val ChatBgTop = Color(0xFF060B16)
-private val ChatBgBottom = Color(0xFF020617)
-private val ChatCardBg = Color(0xFF0F172A)
-private val ChatBubbleIncoming = Color(0xFF1E293B)
-private val ChatBubbleOutgoing = Color(0xFF0369A1)
-private val ChatCyan = Color(0xFF38BDF8)
-private val ChatEmerald = Color(0xFF10B981)
+private val ChatBgTop = Color(0xFF0B141A)
+private val ChatBgBottom = Color(0xFF080F14)
+private val ChatHeaderBg = Color(0xFF1F2C34)
+private val ChatCardBg = Color(0xFF111B21)
+private val ChatInputBg = Color(0xFF202C33)
+private val ChatBubbleIncoming = Color(0xFF202C33)
+private val ChatBubbleOutgoing = Color(0xFF005C4B)
+private val ChatAccentGreen = Color(0xFF00A884)
+private val ChatCyan = Color(0xFF53BDEB)
+private val ChatEmerald = Color(0xFF25D366)
 private val ChatAmber = Color(0xFFF59E0B)
 private val ChatRed = Color(0xFFEF4444)
 
@@ -129,6 +142,8 @@ fun ChatScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val selectedPeer by viewModel.selectedPeer.collectAsStateWithLifecycle()
+    val selectedContact by viewModel.selectedContact.collectAsStateWithLifecycle()
+    val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
     val isEncryptedSessionReady by viewModel.isEncryptedSessionReady.collectAsStateWithLifecycle()
@@ -139,6 +154,8 @@ fun ChatScreen(
     var draftText by remember { mutableStateOf("") }
     var showCameraCapture by remember { mutableStateOf(false) }
     var showPeerPicker by remember { mutableStateOf(false) }
+    var showContactInfo by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var activeMediaPreview by remember { mutableStateOf<ChatMediaAttachment?>(null) }
 
@@ -204,13 +221,14 @@ fun ChatScreen(
                 pickedPhotoUri = null
             }
             activeMediaPreview != null -> activeMediaPreview = null
+            showContactInfo -> showContactInfo = false
             else -> onBack()
         }
     }
 
     if (showCameraCapture) {
         CameraCaptureScreen(
-            peerName = selectedPeer?.name ?: "Friend",
+            peerName = selectedPeer?.name ?: "Contact",
             onClose = { showCameraCapture = false },
             onSendOptimizedMedia = { media, caption ->
                 val started = viewModel.sendOptimizedMedia(media, caption)
@@ -228,7 +246,7 @@ fun ChatScreen(
     if (pendingPick != null) {
         OptimizedMediaPreviewSheet(
             media = pendingPick,
-            peerName = selectedPeer?.name ?: "Friend",
+            peerName = selectedPeer?.name ?: "Contact",
             selectedPreset = pickedPreset,
             isProcessing = isOptimizingPick,
             onPresetSelected = { pickedPreset = it },
@@ -253,6 +271,8 @@ fun ChatScreen(
     val peer = selectedPeer
     val isConnectedToPeer = peer != null &&
         (connectionState as? BluetoothConnectionState.Connected)?.device?.address == peer.address
+    val isConnectingToPeer = peer != null &&
+        (connectionState as? BluetoothConnectionState.Connecting)?.address == peer.address
     val canTransmit = isConnectedToPeer && isEncryptedSessionReady
 
     Column(
@@ -263,12 +283,12 @@ fun ChatScreen(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Top Header
+        // WhatsApp-style Contact Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ChatCardBg)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .background(ChatHeaderBg)
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -279,99 +299,160 @@ fun ChatScreen(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(enabled = pairedDevices.size > 1) { showPeerPicker = true }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = peer?.name ?: "No Paired Friends",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            if (peer != null) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showContactInfo = true }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ContactAvatar(
+                        displayName = peer.name.ifBlank { peer.address },
+                        address = peer.address,
+                        isConnected = isConnectedToPeer,
+                        isConnecting = isConnectingToPeer,
+                        size = 40.dp,
+                        borderColor = ChatHeaderBg
                     )
-                    if (pairedDevices.size > 1) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.People,
-                            contentDescription = "Switch Friend",
-                            tint = ChatCyan,
-                            modifier = Modifier.size(16.dp)
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = peer.name.ifBlank { peer.address },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (selectedContact?.isVerified == true || (isConnectedToPeer && isPeerAuthorized)) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = "Verified contact",
+                                    tint = ChatEmerald,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = when {
+                                canTransmit -> "online • E2EE"
+                                isConnectedToPeer -> "securing E2EE..."
+                                isConnectingToPeer -> "connecting..."
+                                else -> "tap here for contact info"
+                            },
+                            color = when {
+                                canTransmit -> ChatEmerald
+                                isConnectedToPeer || isConnectingToPeer -> ChatAmber
+                                else -> Color(0xFF94A3B8)
+                            },
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isConnectedToPeer) Icons.Default.BluetoothConnected else Icons.Default.BluetoothDisabled,
-                        contentDescription = null,
-                        tint = when {
-                            canTransmit -> ChatEmerald
-                            isConnectedToPeer -> ChatAmber
-                            else -> Color(0xFF94A3B8)
-                        },
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when {
-                            canTransmit -> "E2EE Encrypted • RFCOMM Ready"
-                            isConnectedToPeer -> "Handshaking E2EE..."
-                            connectionState is BluetoothConnectionState.Connecting -> "Connecting Bluetooth..."
-                            else -> "Offline • Tap Connect below"
-                        },
-                        color = when {
-                            canTransmit -> ChatEmerald
-                            isConnectedToPeer -> ChatAmber
-                            else -> Color(0xFF94A3B8)
-                        },
-                        fontSize = 11.sp
+                        text = "No Paired Contacts",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Pair a device to start chatting",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp
                     )
                 }
             }
 
-            if (isConnectedToPeer) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (isPeerAuthorized) ChatEmerald.copy(alpha = 0.16f)
-                            else ChatAmber.copy(alpha = 0.16f)
+            if (peer != null) {
+                IconButton(onClick = { viewModel.startVideoCallWithSelected() }) {
+                    Icon(
+                        imageVector = Icons.Default.Videocam,
+                        contentDescription = "Video Call",
+                        tint = Color.White
+                    )
+                }
+                IconButton(onClick = { viewModel.startVoiceCallWithSelected() }) {
+                    Icon(
+                        imageVector = Icons.Default.Call,
+                        contentDescription = "Voice Call",
+                        tint = Color.White
+                    )
+                }
+                Box {
+                    IconButton(onClick = { showOverflowMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More options",
+                            tint = Color.White
                         )
-                        .clickable {
-                            if (!isPeerAuthorized) {
-                                viewModel.verifyCurrentPeer()
-                                onShowMessage("Peer verified and trusted")
+                    }
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Contact info") },
+                            onClick = {
+                                showOverflowMenu = false
+                                showContactInfo = true
                             }
+                        )
+                        if (isConnectedToPeer) {
+                            DropdownMenuItem(
+                                text = { Text("Disconnect Bluetooth") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.disconnectPeer()
+                                }
+                            )
+                            if (!isPeerAuthorized) {
+                                DropdownMenuItem(
+                                    text = { Text("Verify & Trust contact") },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.verifyCurrentPeer()
+                                        onShowMessage("Contact verified and trusted")
+                                    }
+                                )
+                            }
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Connect Bluetooth") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    viewModel.connectToSelectedPeer()
+                                }
+                            )
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isPeerAuthorized) Icons.Default.VerifiedUser else Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = if (isPeerAuthorized) ChatEmerald else ChatAmber,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (isPeerAuthorized) "Verified" else "Trust",
-                        color = if (isPeerAuthorized) ChatEmerald else ChatAmber,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            if (messages.isNotEmpty()) {
-                IconButton(onClick = { showClearDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Clear Chat",
-                        tint = Color(0xFF94A3B8)
-                    )
+                        if (pairedDevices.size > 1) {
+                            DropdownMenuItem(
+                                text = { Text("Switch contact") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showPeerPicker = true
+                                }
+                            )
+                        }
+                        if (messages.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Clear chat") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showClearDialog = true
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -381,24 +462,47 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF1E293B))
+                    .background(Color(0xFF182229))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Connect to ${peer.name} over Bluetooth to chat or send camera media.",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = { viewModel.connectToSelectedPeer() },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ChatCyan)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Connect", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Default.BluetoothDisabled,
+                        contentDescription = null,
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isConnectingToPeer) {
+                            "Connecting to ${peer.name} over Bluetooth..."
+                        } else {
+                            "Offline • Connect to ${peer.name} to send messages or media."
+                        },
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                if (isConnectingToPeer) {
+                    CircularProgressIndicator(
+                        color = ChatAccentGreen,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                } else {
+                    Button(
+                        onClick = { viewModel.connectToSelectedPeer() },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ChatAccentGreen)
+                    ) {
+                        Text("Connect", fontSize = 12.sp, color = Color(0xFF020617), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -413,31 +517,33 @@ fun ChatScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = ChatCardBg),
-                    shape = RoundedCornerShape(20.dp)
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF182229)),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lock,
                             contentDescription = null,
-                            tint = ChatCyan,
-                            modifier = Modifier.size(38.dp)
+                            tint = Color(0xFFFCD34D),
+                            modifier = Modifier.size(28.dp)
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Offline E2EE Chat & Camera Sharing",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = "Messages and calls are end-to-end encrypted",
+                            color = Color(0xFFFDE68A),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Send texts, WebP-compressed camera photos, and lightweight 650 kbps video clips directly over Bluetooth RFCOMM with AES-256-GCM encryption—no cellular or internet needed.",
+                            text = "Chat, send compressed photos & video clips, or place direct voice/video calls with ${peer?.name ?: "this contact"} over Bluetooth RFCOMM—100% offline with zero servers.",
                             color = Color(0xFF94A3B8),
-                            fontSize = 13.sp
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -448,10 +554,64 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(messages, key = { it.id }) { msg ->
+                item(key = "e2ee_banner") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF182229))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = Color(0xFFFCD34D),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Messages are end-to-end encrypted over Bluetooth.",
+                                color = Color(0xFFFDE68A),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
+                items(messages.size, key = { idx -> messages[idx].id }) { index ->
+                    val msg = messages[index]
+                    val prevMsg = if (index > 0) messages[index - 1] else null
+                    val showDateChip = prevMsg == null || !isSameDay(prevMsg.timestampMs, msg.timestampMs)
+
+                    if (showDateChip) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = formatDateDivider(msg.timestampMs),
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF182229))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     ChatMessageBubble(
                         message = msg,
                         onOpenMedia = { attachment ->
@@ -462,80 +622,81 @@ fun ChatScreen(
             }
         }
 
-        // Composer Bar
+        // WhatsApp-style Composer Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ChatCardBg)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = {
-                    if (peer == null) {
-                        onShowMessage("Pair a friend's device first")
-                    } else {
-                        showCameraCapture = true
-                    }
-                },
+            Row(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(ChatCyan.copy(alpha = 0.18f))
+                    .weight(1f)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(ChatInputBg)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.PhotoCamera,
-                    contentDescription = "Capture Camera Media",
-                    tint = ChatCyan
-                )
-            }
-
-            Spacer(Modifier.width(6.dp))
-
-            IconButton(
-                onClick = {
-                    if (peer == null) {
-                        onShowMessage("Pair a friend's device first")
-                    } else {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it },
+                    placeholder = {
+                        Text(
+                            text = if (canTransmit) "Message" else "Connect to message...",
+                            color = Color(0xFF8696A0),
+                            fontSize = 14.sp
                         )
-                    }
-                },
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1E293B))
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PhotoLibrary,
-                    contentDescription = "Pick Photo",
-                    tint = Color(0xFFCBD5E1)
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            OutlinedTextField(
-                value = draftText,
-                onValueChange = { draftText = it },
-                placeholder = {
-                    Text(
-                        text = if (canTransmit) "Encrypted message..." else "Connect Bluetooth to send...",
-                        color = Color(0xFF64748B),
-                        fontSize = 13.sp
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        cursorColor = ChatAccentGreen
                     )
-                },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(24.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = ChatCyan,
-                    unfocusedBorderColor = Color(0xFF334155)
                 )
-            )
+
+                IconButton(
+                    onClick = {
+                        if (peer == null) {
+                            onShowMessage("Pair a contact's device first")
+                        } else {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = "Pick Photo",
+                        tint = Color(0xFF8696A0),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = {
+                        if (peer == null) {
+                            onShowMessage("Pair a contact's device first")
+                        } else {
+                            showCameraCapture = true
+                        }
+                    },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoCamera,
+                        contentDescription = "Capture Camera Media",
+                        tint = Color(0xFF8696A0),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
 
             Spacer(Modifier.width(8.dp))
 
@@ -551,26 +712,67 @@ fun ChatScreen(
                 },
                 enabled = canTransmit && draftText.isNotBlank(),
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
-                    .background(if (canTransmit && draftText.isNotBlank()) ChatCyan else Color(0xFF1E293B))
+                    .background(if (canTransmit && draftText.isNotBlank()) ChatAccentGreen else ChatInputBg)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Send Message",
-                    tint = if (canTransmit && draftText.isNotBlank()) Color(0xFF020617) else Color(0xFF64748B)
+                    tint = if (canTransmit && draftText.isNotBlank()) Color.White else Color(0xFF64748B)
                 )
             }
         }
     }
 
+    if (showContactInfo && peer != null) {
+        WhatsAppContactInfoDialog(
+            displayName = peer.name.ifBlank { peer.address },
+            address = peer.address,
+            isConnected = isConnectedToPeer,
+            isConnecting = isConnectingToPeer,
+            isEncrypted = isEncryptedSessionReady,
+            isVerified = selectedContact?.isVerified == true || (isConnectedToPeer && isPeerAuthorized),
+            isAutoConnectEnabled = selectedContact?.isAutoConnectEnabled == true,
+            messageCount = messages.size,
+            onDismiss = { showContactInfo = false },
+            onVoiceCall = {
+                showContactInfo = false
+                viewModel.startVoiceCallWithSelected()
+            },
+            onVideoCall = {
+                showContactInfo = false
+                viewModel.startVideoCallWithSelected()
+            },
+            onToggleConnection = {
+                if (isConnectedToPeer) {
+                    viewModel.disconnectPeer()
+                } else {
+                    viewModel.connectToSelectedPeer()
+                }
+            },
+            onVerifyPeer = {
+                viewModel.verifyCurrentPeer()
+                onShowMessage("Contact verified and trusted")
+            },
+            onToggleAutoConnect = { enabled ->
+                viewModel.setDeviceAutoConnectEnabled(peer.address, enabled)
+            },
+            onClearChat = {
+                showContactInfo = false
+                showClearDialog = true
+            }
+        )
+    }
+
     if (showPeerPicker) {
         AlertDialog(
             onDismissRequest = { showPeerPicker = false },
-            title = { Text("Select Chat Friend") },
+            title = { Text("Switch Contact") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pairedDevices.forEach { device ->
+                    contacts.forEach { contact ->
+                        val device = contact.device
                         val unread = unreadCounts[device.address] ?: 0
                         val selected = selectedPeer?.address == device.address
                         Row(
@@ -578,26 +780,50 @@ fun ChatScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (selected) ChatCyan.copy(alpha = 0.18f)
+                                    if (selected) ChatAccentGreen.copy(alpha = 0.2f)
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                 )
                                 .clickable {
                                     viewModel.selectPeer(device)
                                     showPeerPicker = false
                                 }
-                                .padding(12.dp),
+                                .padding(10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(device.name, fontWeight = FontWeight.SemiBold)
-                                Text(device.address, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                ContactAvatar(
+                                    displayName = contact.displayName,
+                                    address = device.address,
+                                    isConnected = contact.isConnected,
+                                    isConnecting = contact.isConnecting,
+                                    size = 38.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = contact.displayName,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = contact.lastMessagePreview,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             if (unread > 0) {
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(ChatCyan)
+                                        .background(ChatEmerald)
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text("$unread", color = Color(0xFF020617), fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -641,6 +867,282 @@ fun ChatScreen(
             attachment = mediaToOpen,
             onDismiss = { activeMediaPreview = null }
         )
+    }
+}
+
+@Composable
+private fun WhatsAppContactInfoDialog(
+    displayName: String,
+    address: String,
+    isConnected: Boolean,
+    isConnecting: Boolean,
+    isEncrypted: Boolean,
+    isVerified: Boolean,
+    isAutoConnectEnabled: Boolean,
+    messageCount: Int,
+    onDismiss: () -> Unit,
+    onVoiceCall: () -> Unit,
+    onVideoCall: () -> Unit,
+    onToggleConnection: () -> Unit,
+    onVerifyPeer: () -> Unit,
+    onToggleAutoConnect: (Boolean) -> Unit,
+    onClearChat: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF111B21)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Contact info",
+                        color = Color(0xFF8696A0),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                ContactAvatar(
+                    displayName = displayName,
+                    address = address,
+                    isConnected = isConnected,
+                    isConnecting = isConnecting,
+                    size = 76.dp,
+                    borderColor = Color(0xFF111B21)
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = displayName,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isVerified) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.VerifiedUser,
+                            contentDescription = "Verified",
+                            tint = ChatEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = address,
+                    color = Color(0xFF8696A0),
+                    fontSize = 12.sp
+                )
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = when {
+                        isConnected && isEncrypted -> "Connected • End-to-End Encrypted"
+                        isConnected -> "Connected • Handshaking E2EE"
+                        isConnecting -> "Connecting via Bluetooth..."
+                        else -> "Paired Bluetooth Contact (Offline)"
+                    },
+                    color = if (isConnected) ChatEmerald else Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                // WhatsApp-style quick action tiles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ContactQuickActionTile(
+                        icon = Icons.Default.Call,
+                        label = "Audio",
+                        tint = ChatAccentGreen,
+                        onClick = onVoiceCall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ContactQuickActionTile(
+                        icon = Icons.Default.Videocam,
+                        label = "Video",
+                        tint = ChatCyan,
+                        onClick = onVideoCall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ContactQuickActionTile(
+                        icon = if (isConnected) Icons.Default.BluetoothDisabled else Icons.Default.BluetoothConnected,
+                        label = if (isConnected) "Disconnect" else "Connect",
+                        tint = if (isConnected) ChatAmber else ChatEmerald,
+                        onClick = onToggleConnection,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = Color(0xFF233138))
+                Spacer(Modifier.height(12.dp))
+
+                // Auto-connect row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Auto-connect",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Automatically connect when nearby",
+                            color = Color(0xFF8696A0),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = isAutoConnectEnabled,
+                        onCheckedChange = onToggleAutoConnect
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Encryption & verification row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF182229))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isVerified) Icons.Default.VerifiedUser else Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = if (isVerified) ChatEmerald else Color(0xFFFCD34D),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = if (isVerified) "Verified & Encrypted" else "Encryption",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "ECDH P-256 + AES-256-GCM",
+                                color = Color(0xFF8696A0),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    if (isConnected && !isVerified) {
+                        TextButton(onClick = onVerifyPeer) {
+                            Text("Trust", color = ChatEmerald, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (messageCount > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onClearChat,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ChatRed)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear Chat ($messageCount messages)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactQuickActionTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF182229),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun isSameDay(ts1: Long, ts2: Long): Boolean {
+    val c1 = Calendar.getInstance().apply { timeInMillis = ts1 }
+    val c2 = Calendar.getInstance().apply { timeInMillis = ts2 }
+    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
+        c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
+}
+
+private fun formatDateDivider(timestampMs: Long): String {
+    val nowMs = System.currentTimeMillis()
+    val yesterdayMs = nowMs - 86_400_000L
+    return when {
+        isSameDay(timestampMs, nowMs) -> "Today"
+        isSameDay(timestampMs, yesterdayMs) -> "Yesterday"
+        else -> SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(timestampMs))
     }
 }
 
@@ -747,7 +1249,7 @@ private fun ChatMessageBubble(
                 )
                 if (message.isOutgoing) {
                     val (icon, tint) = when (message.transferState) {
-                        ChatTransferState.DELIVERED -> Icons.Default.DoneAll to Color(0xFF6EE7B7)
+                        ChatTransferState.DELIVERED -> Icons.Default.DoneAll to ChatCyan
                         ChatTransferState.SENT -> Icons.Default.Check to Color.White.copy(alpha = 0.85f)
                         ChatTransferState.FAILED -> Icons.Default.ErrorOutline to Color(0xFFFCA5A5)
                         else -> Icons.Default.Check to Color.White.copy(alpha = 0.45f)

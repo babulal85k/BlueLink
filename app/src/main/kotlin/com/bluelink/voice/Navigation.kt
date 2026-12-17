@@ -6,7 +6,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bluelink.voice.common.BlueLinkAppProvider
@@ -44,6 +52,7 @@ fun MainNavigation(
     var showFindDuringCall by remember { mutableStateOf(false) }
     var requestedTab by remember { mutableStateOf<Int?>(null) }
     var openChatRequested by remember { mutableStateOf(false) }
+    var showLocationDisclosure by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -51,10 +60,20 @@ fun MainNavigation(
         viewModel.updatePermissionStatus(context)
     }
 
+    val requestAppPermissions: () -> Unit = {
+        if (PermissionManager.requiresLocationForInitialPermissions() &&
+            !PermissionManager.hasLocationPermissions(context)
+        ) {
+            showLocationDisclosure = true
+        } else {
+            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.updatePermissionStatus(context)
         if (!PermissionManager.hasAllPermissions(context)) {
-            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+            requestAppPermissions()
         }
     }
 
@@ -88,9 +107,7 @@ fun MainNavigation(
                 if (findOverlayDuringCall) {
                     HomeScreen(
                         viewModel = viewModel,
-                        onRequestPermissions = {
-                            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
-                        },
+                        onRequestPermissions = requestAppPermissions,
                         requestedTab = requestedTab ?: 1,
                         onConsumeRequestedTab = { requestedTab = null },
                         openChatRequested = openChatRequested,
@@ -144,13 +161,41 @@ fun MainNavigation(
             is CallState.Ended -> {
                 HomeScreen(
                     viewModel = viewModel,
-                    onRequestPermissions = {
-                        permissionLauncher.launch(PermissionManager.getRequiredPermissions())
-                    },
+                    onRequestPermissions = requestAppPermissions,
                     requestedTab = requestedTab,
                     onConsumeRequestedTab = { requestedTab = null }
                 )
             }
         }
+    }
+
+    if (showLocationDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showLocationDisclosure = false },
+            title = { Text("Permissions Disclosure", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("BlueLink requests the following permissions to enable offline peer-to-peer calling:")
+                    Text("• Microphone: Captures live voice audio during calls.")
+                    Text("• Bluetooth & Location (Android 10–11): Android requires Location access on this OS version to scan for nearby Bluetooth devices, and Find Friends uses GPS offline only when you start location sharing.")
+                    Text("BlueLink works 100% offline. No location, audio, or personal data is ever uploaded to servers.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLocationDisclosure = false
+                        permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+                    }
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationDisclosure = false }) {
+                    Text("Not Now")
+                }
+            }
+        )
     }
 }

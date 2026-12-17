@@ -16,7 +16,10 @@ class BluetoothClient(
     private val TAG = "BluetoothClient"
 
     @SuppressLint("MissingPermission")
-    suspend fun connect(device: BluetoothDevice): Result<BluetoothSocket> = withContext(Dispatchers.IO) {
+    suspend fun connect(
+        device: BluetoothDevice,
+        allowChannelFallback: Boolean = true
+    ): Result<BluetoothSocket> = withContext(Dispatchers.IO) {
         // Crucial: discovery significantly slows down or fails connections, so always cancel it first
         try {
             if (bluetoothAdapter.isDiscovering) {
@@ -34,10 +37,14 @@ class BluetoothClient(
             Log.i(TAG, "Standard RFCOMM connection successful to ${device.address}")
             return@withContext Result.success(socket)
         } catch (e: IOException) {
-            Log.w(TAG, "Standard RFCOMM failed (${e.message}), trying fallback socket...", e)
+            Log.w(TAG, "Standard RFCOMM failed (${e.message})", e)
             try {
                 socket?.close()
             } catch (_: Exception) {}
+
+            if (!allowChannelFallback) {
+                return@withContext Result.failure(e)
+            }
 
             // Fallback for devices where SDP/UUID fails
             try {

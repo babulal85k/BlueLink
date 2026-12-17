@@ -2,6 +2,7 @@ package com.bluelink.voice.bluetooth
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
@@ -18,6 +19,7 @@ import com.bluelink.voice.service.BluetoothServerService
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -61,9 +64,49 @@ class BluetoothController(
     private val _errorMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val errorMessage: SharedFlow<String> = _errorMessage.asSharedFlow()
 
+    private val connectionLock = Any()
     private var activeConnection: BluetoothConnection? = null
+    private var activeConnectJob: Job? = null
+    private var lastConnectedDevice: BluetoothDeviceModel? = null
+    @Volatile
+    private var intentionalDisconnectInProgress = false
+
     private var server: BluetoothServer? = null
     private val client: BluetoothClient? = bluetoothAdapter?.let { BluetoothClient(it) }
+
+    val autoConnectPreferences = AutoConnectPreferences(context)
+    val autoConnectSettings: StateFlow<AutoConnectSettings> = autoConnectPreferences.settings
+
+    private var authorizedAddressesProvider: () -> Set<String> = { emptySet() }
+
+    val reconnectionManager = ReconnectionManager(scope) { device ->
+        scope.launch {
+            connectSuspending(
+                deviceModel = device,
+                isAutoConnect = true,
+                allowChannelFallback = true
+            )
+        }
+    }
+
+    val autoConnectManager = AutoConnectManager(
+        scope = scope,
+        pairedDevices = _pairedDevices,
+        connectionState = _connectionState,
+        isBluetoothEnabled = _isBluetoothEnabled,
+        isDiscovering = _isDiscovering,
+        settings = autoConnectPreferences.settings,
+        reconnectionStatus = reconnectionManager.status,
+        authorizedAddressesProvider = { authorizedAddressesProvider() },
+        hasPermissions = { PermissionManager.hasBluetoothPermissions(context) },
+        connectSuspend = { device ->
+            connectSuspending(
+                deviceModel = device,
+                isAutoConnect = true,
+                allowChannelFallback = false
+            )
+        }
+    )
 
     @Volatile
     var isOutgoingConnectionActive: Boolean = false
@@ -80,9 +123,23 @@ class BluetoothController(
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     }
+                    val deviceClass: BluetoothClass? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_CLASS, BluetoothClass::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_CLASS)
+                    }
                     val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
 
                     if (device != null && PermissionManager.hasBluetoothPermissions(context ?: return)) {
+                        if (!BluetoothDeviceFilter.isCompatiblePeer(
+                                device = device,
+                                intentBluetoothClass = deviceClass,
+                                knownBlueLinkAddresses = knownBlueLinkPeerAddresses()
+                            )
+                        ) {
+                            return
+                        }
                         val name = try {
                             device.name ?: device.address ?: "Unknown Device"
                         } catch (_: SecurityException) {
@@ -125,12 +182,23 @@ class BluetoothController(
                     }
                     val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
                     if (device != null) {
+                        val isCompatible = BluetoothDeviceFilter.isCompatiblePeer(
+                            device = device,
+                            knownBlueLinkAddresses = knownBlueLinkPeerAddresses()
+                        )
                         _discoveredDevices.update { list ->
-                            list.map {
-                                if (it.address == device.address) {
-                                    it.copy(isBonded = (bondState == BluetoothDevice.BOND_BONDED))
-                                } else it
+                            if (!isCompatible) {
+                                list.filterNot { it.address == device.address }
+                            } else {
+                                list.map {
+                                    if (it.address == device.address) {
+                                        it.copy(isBonded = (bondState == BluetoothDevice.BOND_BONDED))
+                                    } else it
+                                }
                             }
+                        }
+                        if (bondState == BluetoothDevice.BOND_BONDED && isCompatible) {
+                            autoConnectManager.triggerNow(clearCooldown = true)
                         }
                     }
                 }
@@ -141,9 +209,11 @@ class BluetoothController(
                         refreshPairedDevices()
                         startServer()
                         context?.let { BluetoothServerService.startIfAllowed(it) }
+                        autoConnectManager.triggerNow(clearCooldown = true)
                     } else if (state == BluetoothAdapter.STATE_OFF) {
                         _isDiscovering.value = false
-                        disconnect("Bluetooth turned off")
+                        reconnectionManager.cancel()
+                        disconnectInternal("Bluetooth turned off", intentional = true)
                     }
                 }
             }
@@ -151,6 +221,7 @@ class BluetoothController(
     }
 
     init {
+        reconnectionManager.isAutoReconnectEnabled = autoConnectPreferences.settings.value.isAutoReconnectEnabled
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
@@ -174,6 +245,49 @@ class BluetoothController(
             }
         }
         refreshPairedDevices()
+        autoConnectManager.start()
+    }
+
+    fun setAuthorizedAddressesProvider(provider: () -> Set<String>) {
+        authorizedAddressesProvider = provider
+        refreshPairedDevices()
+        autoConnectManager.triggerNow(clearCooldown = false)
+    }
+
+    private fun knownBlueLinkPeerAddresses(): Set<String> {
+        val result = authorizedAddressesProvider().toMutableSet()
+        (_connectionState.value as? BluetoothConnectionState.Connected)?.device?.address
+            ?.takeIf { it.isNotBlank() }
+            ?.let { result.add(it) }
+        autoConnectPreferences.settings.value.lastConnectedAddress
+            ?.takeIf { it.isNotBlank() }
+            ?.let { result.add(it) }
+        return result
+    }
+
+    fun setAutoConnectEnabled(enabled: Boolean) {
+        autoConnectPreferences.setAutoConnectEnabled(enabled)
+        if (enabled) {
+            BluetoothServerService.startIfAllowed(context)
+            autoConnectManager.triggerNow(clearCooldown = true)
+        }
+    }
+
+    fun setDeviceAutoConnectEnabled(address: String, enabled: Boolean) {
+        autoConnectPreferences.setDeviceAutoConnectEnabled(address, enabled)
+        if (enabled) {
+            BluetoothServerService.startIfAllowed(context)
+            autoConnectManager.triggerNow(clearCooldown = true)
+        }
+    }
+
+    fun setAutoReconnectEnabled(enabled: Boolean) {
+        autoConnectPreferences.setAutoReconnectEnabled(enabled)
+        reconnectionManager.isAutoReconnectEnabled = enabled
+    }
+
+    fun triggerAutoConnect(clearCooldown: Boolean = false) {
+        autoConnectManager.triggerNow(clearCooldown = clearCooldown)
     }
 
     @SuppressLint("MissingPermission")
@@ -182,17 +296,38 @@ class BluetoothController(
         if (!PermissionManager.hasBluetoothPermissions(context)) return
 
         try {
+            val connectedAddress = (_connectionState.value as? BluetoothConnectionState.Connected)?.device?.address
+            val knownPeers = knownBlueLinkPeerAddresses()
             val bonded = adapter.bondedDevices ?: emptySet()
-            _pairedDevices.value = bonded.map { device ->
-                val name = try { device.name ?: device.address } catch (_: SecurityException) { device.address }
-                BluetoothDeviceModel(
-                    name = name,
-                    address = device.address,
-                    isBonded = true
-                )
-            }.distinctBy { it.address }
+            _pairedDevices.value = bonded
+                .filter { device ->
+                    BluetoothDeviceFilter.isCompatiblePeer(
+                        device = device,
+                        knownBlueLinkAddresses = knownPeers
+                    )
+                }
+                .map { device ->
+                    val name = try { device.name ?: device.address } catch (_: SecurityException) { device.address }
+                    BluetoothDeviceModel(
+                        name = name,
+                        address = device.address,
+                        isBonded = true,
+                        isConnected = (device.address == connectedAddress)
+                    )
+                }
+                .distinctBy { it.address }
+            autoConnectManager.triggerNow(clearCooldown = false)
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching paired devices", e)
+        }
+    }
+
+    private fun updateDeviceConnectionFlags(connectedAddress: String?) {
+        _pairedDevices.update { list ->
+            list.map { it.copy(isConnected = (connectedAddress != null && it.address == connectedAddress)) }
+        }
+        _discoveredDevices.update { list ->
+            list.map { it.copy(isConnected = (connectedAddress != null && it.address == connectedAddress)) }
         }
     }
 
@@ -307,13 +442,6 @@ class BluetoothController(
             return
         }
 
-        // If we are already connected, close the new socket
-        if (activeConnection != null) {
-            Log.w(TAG, "Already connected, rejecting new incoming socket")
-            try { socket.close() } catch (_: Exception) {}
-            return
-        }
-
         val remoteDevice = socket.remoteDevice
         val model = BluetoothDeviceModel(
             name = remoteDevice?.name ?: remoteDevice?.address ?: "Unknown",
@@ -322,80 +450,206 @@ class BluetoothController(
             isConnected = true
         )
 
-        val connection = BluetoothConnection(
-            socket = socket,
-            onMessageReceived = { msg ->
-                if (!_incomingMessages.tryEmit(msg)) {
-                    runBlocking { _incomingMessages.emit(msg) }
-                }
-            },
-            onDisconnected = { reason ->
-                handleDisconnection(reason)
+        val connection: BluetoothConnection
+        synchronized(connectionLock) {
+            // If we are already connected, close the new socket
+            if (activeConnection != null) {
+                Log.w(TAG, "Already connected, rejecting new incoming socket")
+                try { socket.close() } catch (_: Exception) {}
+                return
             }
-        )
 
-        activeConnection = connection
-        isOutgoingConnectionActive = false
+            // Cancel any pending outgoing connect attempt so incoming wins cleanly
+            activeConnectJob?.cancel()
+            activeConnectJob = null
+
+            lateinit var createdConn: BluetoothConnection
+            createdConn = BluetoothConnection(
+                socket = socket,
+                onMessageReceived = { msg ->
+                    if (!_incomingMessages.tryEmit(msg)) {
+                        runBlocking { _incomingMessages.emit(msg) }
+                    }
+                },
+                onDisconnected = { reason ->
+                    handleDisconnection(createdConn, reason)
+                }
+            )
+            connection = createdConn
+            activeConnection = connection
+            lastConnectedDevice = model
+            isOutgoingConnectionActive = false
+            _connectionState.value = BluetoothConnectionState.Connected(model)
+            updateDeviceConnectionFlags(model.address)
+        }
+
+        reconnectionManager.onConnected()
+        if (model.address.isNotBlank()) {
+            autoConnectPreferences.setLastConnectedAddress(model.address)
+        }
+        BluetoothServerService.startIfAllowed(context)
         connection.start()
-        _connectionState.value = BluetoothConnectionState.Connected(model)
 
         // Send HELLO handshake
         val localName = bluetoothAdapter?.name ?: "BlueLink Device"
         connection.sendMessage(ProtocolMessage.Hello(localName))
     }
 
-    @SuppressLint("MissingPermission")
     fun connectToDevice(deviceModel: BluetoothDeviceModel) {
-        val adapter = bluetoothAdapter ?: return
-        val clientInstance = client ?: return
-        if (!PermissionManager.hasBluetoothPermissions(context)) {
-            scope.launch { _errorMessage.emit("Bluetooth permissions missing") }
-            return
-        }
-
-        disconnect("Starting new connection")
-        _connectionState.value = BluetoothConnectionState.Connecting(deviceModel.name, deviceModel.address)
-
         scope.launch {
-            try {
-                val device = adapter.getRemoteDevice(deviceModel.address)
-                val result = clientInstance.connect(device)
-                result.onSuccess { socket ->
-                    val model = deviceModel.copy(isConnected = true)
-                    val connection = BluetoothConnection(
-                        socket = socket,
-                        onMessageReceived = { msg ->
-                            if (!_incomingMessages.tryEmit(msg)) {
-                                runBlocking { _incomingMessages.emit(msg) }
-                            }
-                        },
-                        onDisconnected = { reason ->
-                            handleDisconnection(reason)
-                        }
-                    )
-                    activeConnection = connection
-                    isOutgoingConnectionActive = true
-                    connection.start()
-                    _connectionState.value = BluetoothConnectionState.Connected(model)
-
-                    // Send HELLO handshake
-                    val localName = adapter.name ?: "BlueLink Device"
-                    connection.sendMessage(ProtocolMessage.Hello(localName))
-                }.onFailure { ex ->
-                    Log.e(TAG, "Connection failed to ${deviceModel.address}: ${ex.message}")
-                    isOutgoingConnectionActive = false
-                    _connectionState.value = BluetoothConnectionState.Disconnected
-                    _errorMessage.emit("Connection failed: ${ex.message}")
-                    startServer()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error connecting to device", e)
-                isOutgoingConnectionActive = false
-                _connectionState.value = BluetoothConnectionState.Disconnected
-                _errorMessage.emit("Connection error: ${e.message}")
-                startServer()
-            }
+            connectSuspending(
+                deviceModel = deviceModel,
+                isAutoConnect = false,
+                allowChannelFallback = true
+            )
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun connectSuspending(
+        deviceModel: BluetoothDeviceModel,
+        isAutoConnect: Boolean,
+        allowChannelFallback: Boolean
+    ): Boolean {
+        val adapter = bluetoothAdapter ?: return false
+        val clientInstance = client ?: return false
+        if (!PermissionManager.hasBluetoothPermissions(context)) {
+            if (!isAutoConnect) {
+                scope.launch { _errorMessage.emit("Bluetooth permissions missing") }
+            }
+            return false
+        }
+
+        val jobToJoin: Job
+        synchronized(connectionLock) {
+            val currentConn = _connectionState.value
+            if (activeConnection != null &&
+                currentConn is BluetoothConnectionState.Connected &&
+                currentConn.device.address == deviceModel.address
+            ) {
+                return true
+            }
+            if (isAutoConnect && (activeConnection != null || activeConnectJob?.isActive == true)) {
+                return false
+            }
+
+            activeConnectJob?.cancel()
+            activeConnectJob = null
+
+            if (!isAutoConnect) {
+                reconnectionManager.cancel()
+            }
+
+            lateinit var launchedJob: Job
+            launchedJob = scope.launch {
+                if (!isAutoConnect) {
+                    disconnectInternal("Starting new connection", intentional = true)
+                }
+                synchronized(connectionLock) {
+                    if (activeConnection != null) return@launch
+                    _connectionState.value = BluetoothConnectionState.Connecting(deviceModel.name, deviceModel.address)
+                }
+
+                try {
+                    val device = adapter.getRemoteDevice(deviceModel.address)
+                    val result = clientInstance.connect(device, allowChannelFallback = allowChannelFallback)
+                    result.onSuccess { socket ->
+                        val model = deviceModel.copy(isConnected = true)
+                        var accepted = false
+                        var connectionToStart: BluetoothConnection? = null
+                        synchronized(connectionLock) {
+                            if (!isActive || activeConnection != null || activeConnectJob !== launchedJob) {
+                                try { socket.close() } catch (_: Exception) {}
+                            } else {
+                                lateinit var createdConn: BluetoothConnection
+                                createdConn = BluetoothConnection(
+                                    socket = socket,
+                                    onMessageReceived = { msg ->
+                                        if (!_incomingMessages.tryEmit(msg)) {
+                                            runBlocking { _incomingMessages.emit(msg) }
+                                        }
+                                    },
+                                    onDisconnected = { reason ->
+                                        handleDisconnection(createdConn, reason)
+                                    }
+                                )
+                                activeConnection = createdConn
+                                activeConnectJob = null
+                                lastConnectedDevice = model
+                                isOutgoingConnectionActive = true
+                                _connectionState.value = BluetoothConnectionState.Connected(model)
+                                updateDeviceConnectionFlags(model.address)
+                                connectionToStart = createdConn
+                                accepted = true
+                            }
+                        }
+
+                        val startedConnection = connectionToStart
+                        if (accepted && startedConnection != null) {
+                            reconnectionManager.onConnected()
+                            if (model.address.isNotBlank()) {
+                                autoConnectPreferences.setLastConnectedAddress(model.address)
+                            }
+                            BluetoothServerService.startIfAllowed(context)
+                            startedConnection.start()
+
+                            // Send HELLO handshake
+                            val localName = adapter.name ?: "BlueLink Device"
+                            startedConnection.sendMessage(ProtocolMessage.Hello(localName))
+                        }
+                    }.onFailure { ex ->
+                        Log.e(TAG, "Connection failed to ${deviceModel.address}: ${ex.message}")
+                        var shouldResumeServer = false
+                        synchronized(connectionLock) {
+                            if (activeConnectJob === launchedJob) {
+                                activeConnectJob = null
+                            }
+                            if (activeConnection == null && activeConnectJob == null) {
+                                isOutgoingConnectionActive = false
+                                _connectionState.value = BluetoothConnectionState.Disconnected
+                                updateDeviceConnectionFlags(null)
+                                shouldResumeServer = true
+                            }
+                        }
+                        if (!isAutoConnect) {
+                            _errorMessage.emit("Connection failed: ${ex.message}")
+                        }
+                        if (shouldResumeServer) {
+                            startServer()
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error connecting to device", e)
+                    var shouldResumeServer = false
+                    synchronized(connectionLock) {
+                        if (activeConnectJob === launchedJob) {
+                            activeConnectJob = null
+                        }
+                        if (activeConnection == null && activeConnectJob == null) {
+                            isOutgoingConnectionActive = false
+                            _connectionState.value = BluetoothConnectionState.Disconnected
+                            updateDeviceConnectionFlags(null)
+                            shouldResumeServer = true
+                        }
+                    }
+                    if (!isAutoConnect) {
+                        _errorMessage.emit("Connection error: ${e.message}")
+                    }
+                    if (shouldResumeServer) {
+                        startServer()
+                    }
+                }
+            }
+            activeConnectJob = launchedJob
+            jobToJoin = launchedJob
+        }
+
+        try {
+            jobToJoin.join()
+        } catch (_: Exception) {
+            return false
+        }
+        return _connectionState.value is BluetoothConnectionState.Connected
     }
 
     fun sendMessage(message: ProtocolMessage): Boolean {
@@ -413,31 +667,72 @@ class BluetoothController(
         return conn.isVideoBackpressured()
     }
 
-    private fun handleDisconnection(reason: String) {
-        Log.i(TAG, "Bluetooth disconnected: $reason")
-        activeConnection = null
-        isOutgoingConnectionActive = false
-        _connectionState.value = BluetoothConnectionState.Disconnected
-        scope.launch {
-            _errorMessage.emit("Disconnected: $reason")
+    private fun handleDisconnection(connection: BluetoothConnection, reason: String) {
+        val wasIntentional: Boolean
+        val droppedDevice: BluetoothDeviceModel?
+        synchronized(connectionLock) {
+            if (activeConnection != null && activeConnection !== connection) {
+                return
+            }
+            wasIntentional = intentionalDisconnectInProgress
+            droppedDevice = lastConnectedDevice
+            activeConnection = null
+            isOutgoingConnectionActive = false
+            _connectionState.value = BluetoothConnectionState.Disconnected
+            updateDeviceConnectionFlags(null)
         }
-        // Resume listening as server
-        startServer()
+
+        Log.i(TAG, "Bluetooth disconnected: $reason (intentional=$wasIntentional)")
+        if (!wasIntentional) {
+            scope.launch {
+                _errorMessage.emit("Disconnected: $reason")
+            }
+            // Resume listening as server
+            startServer()
+            if (droppedDevice != null) {
+                reconnectionManager.onUnexpectedDisconnect(droppedDevice)
+            }
+        }
     }
 
     fun disconnect(reason: String = "User requested") {
-        activeConnection?.close(reason)
-        activeConnection = null
-        isOutgoingConnectionActive = false
-        _connectionState.value = BluetoothConnectionState.Disconnected
+        reconnectionManager.cancel()
+        autoConnectManager.notifyManualDisconnect()
+        disconnectInternal(reason, intentional = true)
+        startServer()
+    }
+
+    private fun disconnectInternal(reason: String, intentional: Boolean) {
+        val connToClose: BluetoothConnection?
+        synchronized(connectionLock) {
+            activeConnectJob?.cancel()
+            activeConnectJob = null
+            intentionalDisconnectInProgress = intentional
+            connToClose = activeConnection
+        }
+        try {
+            connToClose?.close(reason)
+        } finally {
+            synchronized(connectionLock) {
+                intentionalDisconnectInProgress = false
+                if (activeConnection === connToClose || activeConnection == null) {
+                    activeConnection = null
+                    isOutgoingConnectionActive = false
+                    _connectionState.value = BluetoothConnectionState.Disconnected
+                    updateDeviceConnectionFlags(null)
+                }
+            }
+        }
     }
 
     fun cleanup() {
         try {
             context.unregisterReceiver(bluetoothReceiver)
         } catch (_: Exception) {}
+        autoConnectManager.stop()
+        reconnectionManager.cancel()
         stopDiscovery()
         stopServer()
-        disconnect("Application cleanup")
+        disconnectInternal("Application cleanup", intentional = true)
     }
 }

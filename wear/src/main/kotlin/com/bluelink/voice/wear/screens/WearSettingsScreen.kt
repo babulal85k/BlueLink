@@ -1,14 +1,17 @@
 package com.bluelink.voice.wear.screens
 
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,14 +56,39 @@ import com.bluelink.voice.wear.theme.BlueLinkWearTheme
 fun WearSettingsScreen(
     viewModel: VoiceCallViewModel
 ) {
+    val context = LocalContext.current
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val authorizedDevices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+    val autoConnectSettings by viewModel.autoConnectSettings.collectAsStateWithLifecycle()
+    val versionLabel = remember(context) {
+        runCatching {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            "v${pkgInfo.versionName ?: "2.2-wear"}"
+        }.getOrDefault("v2.2-wear")
+    }
 
     WearSettingsContent(
         callMode = callMode,
+        autoConnectEnabled = autoConnectSettings.isAutoConnectEnabled,
+        autoReconnectEnabled = autoConnectSettings.isAutoReconnectEnabled,
         authorizedDevices = authorizedDevices,
+        appVersionLabel = versionLabel,
         onTogglePtt = { pttEnabled ->
             viewModel.setCallMode(if (pttEnabled) CallMode.PUSH_TO_TALK else CallMode.FULL_DUPLEX)
+        },
+        onToggleAutoConnect = { enabled ->
+            viewModel.setAutoConnectEnabled(enabled)
+        },
+        onToggleAutoReconnect = { enabled ->
+            viewModel.setAutoReconnectEnabled(enabled)
         },
         onRevokeDevice = { address ->
             viewModel.revokeAuthorizedDevice(address)
@@ -70,8 +99,13 @@ fun WearSettingsScreen(
 @Composable
 fun WearSettingsContent(
     callMode: CallMode,
+    autoConnectEnabled: Boolean,
+    autoReconnectEnabled: Boolean,
     authorizedDevices: List<AuthorizedDevice>,
+    appVersionLabel: String = "v2.2-wear",
     onTogglePtt: (Boolean) -> Unit,
+    onToggleAutoConnect: (Boolean) -> Unit,
+    onToggleAutoReconnect: (Boolean) -> Unit,
     onRevokeDevice: (String) -> Unit
 ) {
     val listState = rememberTransformingLazyColumnState()
@@ -129,6 +163,72 @@ fun WearSettingsContent(
                     secondaryLabel = {
                         Text(
                             text = if (isPtt) "Walkie-talkie mode" else "Full-Duplex voice",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
+            }
+
+            item {
+                SwitchButton(
+                    checked = autoConnectEnabled,
+                    onCheckedChange = onToggleAutoConnect,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.BluetoothConnected,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Auto-Connect",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            text = if (autoConnectEnabled) "Connect paired peers automatically" else "Manual connect only",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
+            }
+
+            item {
+                SwitchButton(
+                    checked = autoReconnectEnabled,
+                    onCheckedChange = onToggleAutoReconnect,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Auto-Reconnect",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            text = if (autoReconnectEnabled) "Retry on dropped link" else "Disabled",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -232,7 +332,7 @@ fun WearSettingsContent(
             item {
                 TitleCard(
                     title = { Text("BlueLink Wear") },
-                    subtitle = { Text("v2.1-wear • Babu Lal Mandal") },
+                    subtitle = { Text("$appVersionLabel • Babu Lal Mandal") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
@@ -278,8 +378,12 @@ private fun WearSettingsPreview() {
         AppScaffold {
             WearSettingsContent(
                 callMode = CallMode.PUSH_TO_TALK,
+                autoConnectEnabled = true,
+                autoReconnectEnabled = true,
                 authorizedDevices = emptyList(),
                 onTogglePtt = {},
+                onToggleAutoConnect = {},
+                onToggleAutoReconnect = {},
                 onRevokeDevice = {}
             )
         }

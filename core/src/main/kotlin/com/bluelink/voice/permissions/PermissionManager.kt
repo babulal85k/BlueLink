@@ -42,6 +42,9 @@ object PermissionManager {
         return permissions.toTypedArray()
     }
 
+    fun requiresLocationForInitialPermissions(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+
     fun hasAllPermissions(context: Context): Boolean {
         return getRequiredPermissions().all { permission ->
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

@@ -56,6 +56,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -78,14 +79,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bluelink.voice.chat.ChatContactSummary
 import com.bluelink.voice.chat.ChatScreen
 import com.bluelink.voice.chat.ChatViewModel
 import com.bluelink.voice.chat.ChatViewModelFactory
 import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.common.CallState
 import com.bluelink.voice.find.FindScreen
 import com.bluelink.voice.permissions.PermissionManager
+import com.bluelink.voice.ui.components.ChatContactRow
 import com.bluelink.voice.ui.components.DeviceItem
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 import kotlinx.coroutines.launch
@@ -110,10 +114,16 @@ fun HomeScreen(
     val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModelFactory(app))
 
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val contacts by chatViewModel.contacts.collectAsStateWithLifecycle()
     val totalUnreadChat by chatViewModel.totalUnreadCount.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showChatOverlay by remember { mutableStateOf(false) }
+
+    val openContactChat: (BluetoothDeviceModel) -> Unit = { device ->
+        chatViewModel.selectPeer(device)
+        showChatOverlay = true
+    }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -124,6 +134,7 @@ fun HomeScreen(
 
     LaunchedEffect(openChatRequested) {
         if (openChatRequested) {
+            activeCallState?.device?.let { chatViewModel.selectPeer(it) }
             showChatOverlay = true
             onConsumeOpenChat()
         }
@@ -189,7 +200,17 @@ fun HomeScreen(
                 actions = {
                     ConnectionStatusBadge(connectionState = connectionState)
                     Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = { showChatOverlay = true }) {
+                    IconButton(
+                        onClick = {
+                            val connected = (connectionState as? BluetoothConnectionState.Connected)?.device
+                            when {
+                                connected != null -> openContactChat(connected)
+                                contacts.size == 1 -> openContactChat(contacts.first().device)
+                                contacts.isNotEmpty() -> selectedTab = 3
+                                else -> showChatOverlay = true
+                            }
+                        }
+                    ) {
                         BadgedBox(
                             badge = {
                                 if (totalUnreadChat > 0) {
@@ -243,7 +264,22 @@ fun HomeScreen(
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.Devices, contentDescription = null) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (totalUnreadChat > 0) {
+                                    Badge {
+                                        Text(
+                                            text = if (totalUnreadChat > 99) "99+" else "$totalUnreadChat",
+                                            fontSize = 9.sp
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Devices, contentDescription = null)
+                        }
+                    },
                     label = { Text("Paired", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
                 NavigationBarItem(
@@ -301,8 +337,19 @@ fun HomeScreen(
                     0 -> HomeDashboard(
                         viewModel = viewModel,
                         activity = activity,
+                        contacts = contacts,
                         unreadChatCount = totalUnreadChat,
-                        onOpenChat = { showChatOverlay = true },
+                        onOpenChat = {
+                            val connected = (connectionState as? BluetoothConnectionState.Connected)?.device
+                            when {
+                                connected != null -> openContactChat(connected)
+                                contacts.size == 1 -> openContactChat(contacts.first().device)
+                                contacts.isNotEmpty() -> selectedTab = 3
+                                else -> showChatOverlay = true
+                            }
+                        },
+                        onOpenContactChat = openContactChat,
+                        onViewAllPaired = { selectedTab = 3 },
                         onRequestPermissions = onRequestPermissions
                     )
                     1 -> FindScreen(
@@ -313,9 +360,14 @@ fun HomeScreen(
                     )
                     2 -> NearbyDevicesScreen(
                         viewModel = viewModel,
-                        onRequestPermissions = onRequestPermissions
+                        onRequestPermissions = onRequestPermissions,
+                        onOpenContactChat = openContactChat
                     )
-                    3 -> PairedDevicesScreen(viewModel = viewModel)
+                    3 -> PairedDevicesScreen(
+                        viewModel = viewModel,
+                        contacts = contacts,
+                        onOpenContactChat = openContactChat
+                    )
                     4 -> PairingVerificationScreen(viewModel = viewModel)
                     5 -> SettingsScreen(viewModel = viewModel)
                 }
@@ -328,14 +380,16 @@ fun HomeScreen(
 fun HomeDashboard(
     viewModel: VoiceCallViewModel,
     activity: Activity?,
+    contacts: List<ChatContactSummary> = emptyList(),
     unreadChatCount: Int = 0,
     onOpenChat: () -> Unit = {},
+    onOpenContactChat: (BluetoothDeviceModel) -> Unit = {},
+    onViewAllPaired: () -> Unit = {},
     onRequestPermissions: () -> Unit
 ) {
     val context = LocalContext.current
     val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
     val isDiscovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
-    val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val discoveredDevices by viewModel.discoveredDevices.collectAsStateWithLifecycle()
     val hasPermissions by viewModel.hasPermissions.collectAsStateWithLifecycle()
     val canUseFullScreenIntent by viewModel.canUseFullScreenIntent.collectAsStateWithLifecycle()
@@ -583,23 +637,56 @@ fun HomeDashboard(
             }
         }
 
-        // Paired Devices Section
+        // Paired Contacts Section
         item {
-            SectionHeader(title = "Paired Devices", count = pairedDevices.size)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Paired Contacts",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${contacts.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (contacts.size > 4) {
+                    TextButton(onClick = onViewAllPaired) {
+                        Text("See all (${contacts.size})")
+                    }
+                }
+            }
         }
 
-        if (pairedDevices.isEmpty()) {
+        if (contacts.isEmpty()) {
             item {
-                EmptySectionText("No paired devices found. Tap 'Scan Nearby' or make your phone discoverable to pair with a peer.")
+                EmptySectionText("No paired contacts found. Tap 'Scan Nearby' or make your phone discoverable to pair with a peer.")
             }
         } else {
-            items(pairedDevices.take(3), key = { "paired_${it.address}" }) { device ->
-                DeviceItem(
-                    device = device,
-                    onCallClick = { viewModel.startCall(device) },
-                    onVideoCallClick = { viewModel.startVideoCall(device) },
-                    onConnectClick = { viewModel.connectDevice(device) },
-                    onPairClick = { viewModel.pairDevice(device) }
+            items(contacts.take(4), key = { "paired_${it.device.address}" }) { contact ->
+                ChatContactRow(
+                    contact = contact,
+                    onOpenChat = { onOpenContactChat(contact.device) },
+                    onVoiceCallClick = { viewModel.startCall(contact.device) },
+                    onVideoCallClick = { viewModel.startVideoCall(contact.device) },
+                    onAutoConnectToggle = { enabled ->
+                        viewModel.setDeviceAutoConnectEnabled(contact.device.address, enabled)
+                    }
                 )
             }
         }
@@ -631,7 +718,10 @@ fun HomeDashboard(
                     onCallClick = { viewModel.startCall(device) },
                     onVideoCallClick = { viewModel.startVideoCall(device) },
                     onConnectClick = { viewModel.connectDevice(device) },
-                    onPairClick = { viewModel.pairDevice(device) }
+                    onPairClick = { viewModel.pairDevice(device) },
+                    onCardClick = if (device.isBonded) {
+                        { onOpenContactChat(device) }
+                    } else null
                 )
             }
         }

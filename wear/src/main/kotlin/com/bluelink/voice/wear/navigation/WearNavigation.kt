@@ -21,6 +21,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import androidx.wear.compose.material3.AlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ConfirmationDialog
 import androidx.wear.compose.material3.ConfirmationDialogDefaults
@@ -89,6 +91,8 @@ fun WearBlueLinkApp() {
         }
     }
 
+    var showInitialLocationDisclosure by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -96,11 +100,21 @@ fun WearBlueLinkApp() {
         findViewModel.refreshPermissionsAndProviders()
     }
 
+    val requestAppPermissions: () -> Unit = {
+        if (PermissionManager.requiresLocationForInitialPermissions() &&
+            !PermissionManager.hasLocationPermissions(context)
+        ) {
+            showInitialLocationDisclosure = true
+        } else {
+            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.updatePermissionStatus(context)
         findViewModel.refreshPermissionsAndProviders()
         if (!PermissionManager.hasAllPermissions(context)) {
-            permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+            requestAppPermissions()
         }
     }
 
@@ -161,9 +175,7 @@ fun WearBlueLinkApp() {
                                     viewModel = viewModel,
                                     findViewModel = findViewModel,
                                     chatViewModel = chatViewModel,
-                                    onRequestPermissions = {
-                                        permissionLauncher.launch(PermissionManager.getRequiredPermissions())
-                                    },
+                                    onRequestPermissions = requestAppPermissions,
                                     onMakeVisible = {
                                         activity?.let { viewModel.requestDiscoverable(it) }
                                     },
@@ -179,15 +191,22 @@ fun WearBlueLinkApp() {
                             entry<WearNearbyDevicesRoute> {
                                 WearNearbyDevicesScreen(
                                     viewModel = viewModel,
-                                    onRequestPermissions = {
-                                        permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+                                    onRequestPermissions = requestAppPermissions,
+                                    onOpenContactChat = { device ->
+                                        chatViewModel.selectPeer(device)
+                                        backStack.add(WearChatRoute)
                                     }
                                 )
                             }
 
                             entry<WearPairedDevicesRoute> {
                                 WearPairedDevicesScreen(
-                                    viewModel = viewModel
+                                    viewModel = viewModel,
+                                    chatViewModel = chatViewModel,
+                                    onOpenContactChat = { device ->
+                                        chatViewModel.selectPeer(device)
+                                        backStack.add(WearChatRoute)
+                                    }
                                 )
                             }
 
@@ -228,5 +247,29 @@ fun WearBlueLinkApp() {
         ) {
             ConfirmationDialogDefaults.GenericFailureIcon()
         }
+
+        AlertDialog(
+            visible = showInitialLocationDisclosure,
+            onDismissRequest = { showInitialLocationDisclosure = false },
+            title = { Text("Permissions Info") },
+            text = {
+                Text(
+                    "BlueLink uses Mic and Bluetooth for offline calls. Android 10–11 also requires Location permission to scan nearby Bluetooth devices. Zero data leaves your watch."
+                )
+            },
+            confirmButton = {
+                AlertDialogDefaults.ConfirmButton(
+                    onClick = {
+                        showInitialLocationDisclosure = false
+                        permissionLauncher.launch(PermissionManager.getRequiredPermissions())
+                    }
+                )
+            },
+            dismissButton = {
+                AlertDialogDefaults.DismissButton(
+                    onClick = { showInitialLocationDisclosure = false }
+                )
+            }
+        )
     }
 }

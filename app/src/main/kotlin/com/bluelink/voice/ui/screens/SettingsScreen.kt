@@ -22,8 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.pm.PackageManager
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
@@ -71,9 +72,9 @@ fun SettingsScreen(
 ) {
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val authorizedDevices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+    val autoConnectSettings by viewModel.autoConnectSettings.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var autoReconnectEnabled by remember { mutableStateOf(true) }
     var selectedBitrate by remember { mutableStateOf("20 kbps") }
 
     LazyColumn(
@@ -183,10 +184,10 @@ fun SettingsScreen(
             }
         }
 
-        // Section: Reconnection Settings
+        // Section: Reconnection & Auto-Connect Settings
         item {
             Text(
-                text = "RECONNECTION & RELIABILITY",
+                text = "CONNECTION & RELIABILITY",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
@@ -197,29 +198,68 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Auto-Reconnect on Dropped Link",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Automatically re-establishes RFCOMM socket if connection drops during an active call.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Auto-Connect Paired Devices",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            val subtitle = if (!autoConnectSettings.isAutoConnectEnabled &&
+                                autoConnectSettings.enabledAddresses.isNotEmpty()
+                            ) {
+                                "Automatically connect to paired BlueLink devices (enabled for ${autoConnectSettings.enabledAddresses.size} device(s))."
+                            } else {
+                                "Automatically connect to paired BlueLink devices when the app is active or Bluetooth turns on."
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoConnectSettings.isAutoConnectEnabled,
+                            onCheckedChange = { viewModel.setAutoConnectEnabled(it) }
                         )
                     }
-                    Switch(
-                        checked = autoReconnectEnabled,
-                        onCheckedChange = { autoReconnectEnabled = it }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Auto-Reconnect on Dropped Link",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Automatically re-establishes RFCOMM socket if connection drops unexpectedly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoConnectSettings.isAutoReconnectEnabled,
+                            onCheckedChange = { viewModel.setAutoReconnectEnabled(it) }
+                        )
+                    }
                 }
             }
         }
@@ -354,8 +394,23 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
 
+                    val appVersionText = remember(context) {
+                        runCatching {
+                            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                context.packageManager.getPackageInfo(
+                                    context.packageName,
+                                    PackageManager.PackageInfoFlags.of(0)
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                context.packageManager.getPackageInfo(context.packageName, 0)
+                            }
+                            val code = PackageInfoCompat.getLongVersionCode(pkgInfo)
+                            "Version ${pkgInfo.versionName ?: "2.2"} (Build $code)"
+                        }.getOrDefault("Version 2.2")
+                    }
                     Text(
-                        text = "Version 2.1 (Build 5)",
+                        text = appVersionText,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold

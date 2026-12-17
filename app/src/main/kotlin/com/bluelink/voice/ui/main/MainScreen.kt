@@ -81,9 +81,6 @@ internal fun MainScreen(data: List<String>, modifier: Modifier = Modifier) {
       ) {
         Text("OK")
       }
-
-      // TODO: Extend app UI with more Jetpack Compose UI elements here
-
     }
   }
 }
