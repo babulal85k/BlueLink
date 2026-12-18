@@ -42,6 +42,7 @@ import com.bluelink.voice.wear.screens.WearFindScreen
 import com.bluelink.voice.wear.screens.WearHomeScreen
 import com.bluelink.voice.wear.screens.WearIncomingCallScreen
 import com.bluelink.voice.wear.screens.WearNearbyDevicesScreen
+import com.bluelink.voice.wear.screens.WearOnboardingScreen
 import com.bluelink.voice.wear.screens.WearOutgoingCallScreen
 import com.bluelink.voice.wear.screens.WearPairedDevicesScreen
 import com.bluelink.voice.wear.screens.WearSecurityScreen
@@ -63,6 +64,7 @@ fun WearBlueLinkApp() {
     val callStats by viewModel.callStatistics.collectAsStateWithLifecycle()
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val pttState by viewModel.pttState.collectAsStateWithLifecycle()
+    val hasCompletedOnboarding by viewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
 
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
@@ -110,10 +112,10 @@ fun WearBlueLinkApp() {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(hasCompletedOnboarding) {
         viewModel.updatePermissionStatus(context)
         findViewModel.refreshPermissionsAndProviders()
-        if (!PermissionManager.hasAllPermissions(context)) {
+        if (hasCompletedOnboarding && !PermissionManager.hasAllPermissions(context)) {
             requestAppPermissions()
         }
     }
@@ -164,77 +166,83 @@ fun WearBlueLinkApp() {
 
                 is CallState.Idle,
                 is CallState.Ended -> {
-                    val backStack = rememberNavBackStack(WearHomeRoute)
-                    NavDisplay(
-                        backStack = backStack,
-                        onBack = { backStack.removeLastOrNull() },
-                        sceneStrategy = rememberSwipeDismissableSceneStrategy(),
-                        entryProvider = entryProvider {
-                            entry<WearHomeRoute> {
-                                WearHomeScreen(
-                                    viewModel = viewModel,
-                                    findViewModel = findViewModel,
-                                    chatViewModel = chatViewModel,
-                                    onRequestPermissions = requestAppPermissions,
-                                    onMakeVisible = {
-                                        activity?.let { viewModel.requestDiscoverable(it) }
-                                    },
-                                    onOpenNearby = { backStack.add(WearNearbyDevicesRoute) },
-                                    onOpenPaired = { backStack.add(WearPairedDevicesRoute) },
-                                    onOpenFind = { backStack.add(WearFindRoute) },
-                                    onOpenChat = { backStack.add(WearChatRoute) },
-                                    onOpenSecurity = { backStack.add(WearSecurityRoute) },
-                                    onOpenSettings = { backStack.add(WearSettingsRoute) }
-                                )
-                            }
+                    if (!hasCompletedOnboarding) {
+                        WearOnboardingScreen(
+                            onFinish = { viewModel.completeOnboarding() }
+                        )
+                    } else {
+                        val backStack = rememberNavBackStack(WearHomeRoute)
+                        NavDisplay(
+                            backStack = backStack,
+                            onBack = { backStack.removeLastOrNull() },
+                            sceneStrategy = rememberSwipeDismissableSceneStrategy(),
+                            entryProvider = entryProvider {
+                                entry<WearHomeRoute> {
+                                    WearHomeScreen(
+                                        viewModel = viewModel,
+                                        findViewModel = findViewModel,
+                                        chatViewModel = chatViewModel,
+                                        onRequestPermissions = requestAppPermissions,
+                                        onMakeVisible = {
+                                            activity?.let { viewModel.requestDiscoverable(it) }
+                                        },
+                                        onOpenNearby = { backStack.add(WearNearbyDevicesRoute) },
+                                        onOpenPaired = { backStack.add(WearPairedDevicesRoute) },
+                                        onOpenFind = { backStack.add(WearFindRoute) },
+                                        onOpenChat = { backStack.add(WearChatRoute) },
+                                        onOpenSecurity = { backStack.add(WearSecurityRoute) },
+                                        onOpenSettings = { backStack.add(WearSettingsRoute) }
+                                    )
+                                }
 
-                            entry<WearNearbyDevicesRoute> {
-                                WearNearbyDevicesScreen(
-                                    viewModel = viewModel,
-                                    onRequestPermissions = requestAppPermissions,
-                                    onOpenContactChat = { device ->
-                                        chatViewModel.selectPeer(device)
-                                        backStack.add(WearChatRoute)
-                                    }
-                                )
-                            }
+                                entry<WearNearbyDevicesRoute> {
+                                    WearNearbyDevicesScreen(
+                                        viewModel = viewModel,
+                                        onRequestPermissions = requestAppPermissions,
+                                        onOpenContactChat = { device ->
+                                            chatViewModel.selectPeer(device)
+                                            backStack.add(WearChatRoute)
+                                        }
+                                    )
+                                }
 
-                            entry<WearPairedDevicesRoute> {
-                                WearPairedDevicesScreen(
-                                    viewModel = viewModel,
-                                    chatViewModel = chatViewModel,
-                                    onOpenContactChat = { device ->
-                                        chatViewModel.selectPeer(device)
-                                        backStack.add(WearChatRoute)
-                                    }
-                                )
-                            }
+                                entry<WearPairedDevicesRoute> {
+                                    WearPairedDevicesScreen(
+                                        viewModel = viewModel,
+                                        chatViewModel = chatViewModel,
+                                        onOpenContactChat = { device ->
+                                            chatViewModel.selectPeer(device)
+                                            backStack.add(WearChatRoute)
+                                        }
+                                    )
+                                }
 
-                            entry<WearFindRoute> {
-                                WearFindScreen(
-                                    viewModel = findViewModel
-                                )
-                            }
+                                entry<WearFindRoute> {
+                                    WearFindScreen(
+                                        viewModel = findViewModel
+                                    )
+                                }
 
-                            entry<WearChatRoute> {
-                                WearChatScreen(
-                                    viewModel = chatViewModel
-                                )
-                            }
+                                entry<WearChatRoute> {
+                                    WearChatScreen(
+                                        viewModel = chatViewModel
+                                    )
+                                }
 
-                            entry<WearSecurityRoute> {
-                                WearSecurityScreen(
-                                    viewModel = viewModel
-                                )
-                            }
+                                entry<WearSecurityRoute> {
+                                    WearSecurityScreen(
+                                        viewModel = viewModel
+                                    )
+                                }
 
-                            entry<WearSettingsRoute> {
-                                WearSettingsScreen(
-                                    viewModel = viewModel
-                                )
+                                entry<WearSettingsRoute> {
+                                    WearSettingsScreen(
+                                        viewModel = viewModel
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

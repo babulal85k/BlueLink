@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
@@ -92,6 +93,9 @@ fun WearSettingsScreen(
         },
         onRevokeDevice = { address ->
             viewModel.revokeAuthorizedDevice(address)
+        },
+        onReplayTutorial = {
+            viewModel.replayOnboarding()
         }
     )
 }
@@ -102,11 +106,12 @@ fun WearSettingsContent(
     autoConnectEnabled: Boolean,
     autoReconnectEnabled: Boolean,
     authorizedDevices: List<AuthorizedDevice>,
-    appVersionLabel: String = "v2.2-wear",
+    appVersionLabel: String = "v3.0-wear",
     onTogglePtt: (Boolean) -> Unit,
     onToggleAutoConnect: (Boolean) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
-    onRevokeDevice: (String) -> Unit
+    onRevokeDevice: (String) -> Unit,
+    onReplayTutorial: () -> Unit = {}
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
@@ -307,6 +312,39 @@ fun WearSettingsContent(
                         transformation = SurfaceTransformation(transformationSpec)
                     )
                 }
+            }
+
+            item {
+                Button(
+                    onClick = onReplayTutorial,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "App Tutorial",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            text = "How BlueLink works",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
             }
 
             item {

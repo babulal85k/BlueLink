@@ -31,6 +31,7 @@ import com.bluelink.voice.permissions.PermissionManager
 import com.bluelink.voice.ui.screens.ActiveCallScreen
 import com.bluelink.voice.ui.screens.HomeScreen
 import com.bluelink.voice.ui.screens.IncomingCallDialog
+import com.bluelink.voice.ui.screens.OnboardingTutorialScreen
 import com.bluelink.voice.ui.screens.OutgoingCallScreen
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModelFactory
@@ -48,6 +49,7 @@ fun MainNavigation(
     val callStats by viewModel.callStatistics.collectAsStateWithLifecycle()
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val pttState by viewModel.pttState.collectAsStateWithLifecycle()
+    val hasCompletedOnboarding by viewModel.hasCompletedOnboarding.collectAsStateWithLifecycle()
 
     var showFindDuringCall by remember { mutableStateOf(false) }
     var requestedTab by remember { mutableStateOf<Int?>(null) }
@@ -70,9 +72,9 @@ fun MainNavigation(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(hasCompletedOnboarding) {
         viewModel.updatePermissionStatus(context)
-        if (!PermissionManager.hasAllPermissions(context)) {
+        if (hasCompletedOnboarding && !PermissionManager.hasAllPermissions(context)) {
             requestAppPermissions()
         }
     }
@@ -159,12 +161,20 @@ fun MainNavigation(
             }
             is CallState.Idle,
             is CallState.Ended -> {
-                HomeScreen(
-                    viewModel = viewModel,
-                    onRequestPermissions = requestAppPermissions,
-                    requestedTab = requestedTab,
-                    onConsumeRequestedTab = { requestedTab = null }
-                )
+                if (!hasCompletedOnboarding) {
+                    OnboardingTutorialScreen(
+                        onFinish = {
+                            viewModel.completeOnboarding()
+                        }
+                    )
+                } else {
+                    HomeScreen(
+                        viewModel = viewModel,
+                        onRequestPermissions = requestAppPermissions,
+                        requestedTab = requestedTab,
+                        onConsumeRequestedTab = { requestedTab = null }
+                    )
+                }
             }
         }
     }

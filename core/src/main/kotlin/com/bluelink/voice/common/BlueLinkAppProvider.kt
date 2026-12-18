@@ -10,5 +10,6 @@ interface BlueLinkAppProvider {
     val callManager: CallManager
     val findRepository: FindRepository
     val chatRepository: ChatRepository
+    val onboardingPreferences: OnboardingPreferences
     val launchActivityClass: Class<*>
 }

@@ -15,6 +15,7 @@ import com.bluelink.voice.common.BluetoothConnectionState
 import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.common.CallState
 import com.bluelink.voice.common.CallStatistics
+import com.bluelink.voice.common.OnboardingPreferences
 import com.bluelink.voice.data.BluetoothDeviceRepository
 import com.bluelink.voice.domain.CallManager
 import com.bluelink.voice.permissions.PermissionManager
@@ -32,7 +33,8 @@ import kotlinx.coroutines.launch
 
 class VoiceCallViewModel(
     private val repository: BluetoothDeviceRepository,
-    private val callManager: CallManager
+    private val callManager: CallManager,
+    private val onboardingPreferences: OnboardingPreferences? = null
 ) : ViewModel() {
 
     val isBluetoothEnabled: StateFlow<Boolean> = repository.isBluetoothEnabled
@@ -41,6 +43,8 @@ class VoiceCallViewModel(
     val discoveredDevices: StateFlow<List<BluetoothDeviceModel>> = repository.discoveredDevices
     val connectionState: StateFlow<BluetoothConnectionState> = repository.connectionState
     val autoConnectSettings: StateFlow<AutoConnectSettings> = repository.autoConnectSettings
+    val hasCompletedOnboarding: StateFlow<Boolean> =
+        onboardingPreferences?.hasCompletedOnboarding ?: MutableStateFlow(true)
 
     val callState: StateFlow<CallState> = callManager.callState
     val callMode: StateFlow<CallMode> = callManager.callMode
@@ -203,6 +207,14 @@ class VoiceCallViewModel(
     fun setAutoReconnectEnabled(enabled: Boolean) {
         repository.setAutoReconnectEnabled(enabled)
     }
+
+    fun completeOnboarding() {
+        onboardingPreferences?.markCompleted()
+    }
+
+    fun replayOnboarding() {
+        onboardingPreferences?.reset()
+    }
 }
 
 class VoiceCallViewModelFactory(
@@ -212,7 +224,7 @@ class VoiceCallViewModelFactory(
         if (modelClass.isAssignableFrom(VoiceCallViewModel::class.java)) {
             val repo = BluetoothDeviceRepository(app.bluetoothController)
             @Suppress("UNCHECKED_CAST")
-            return VoiceCallViewModel(repo, app.callManager) as T
+            return VoiceCallViewModel(repo, app.callManager, app.onboardingPreferences) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

@@ -1,8 +1,10 @@
 package com.bluelink.voice.ui.screens
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,27 +25,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import android.content.pm.PackageManager
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,15 +54,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluelink.voice.R
 import com.bluelink.voice.calling.CallMode
+import com.bluelink.voice.ui.components.ContactAvatar
+import com.bluelink.voice.ui.components.ModernIconBadge
+import com.bluelink.voice.ui.components.ModernSectionHeader
+import com.bluelink.voice.ui.components.ModernSurfaceCard
+import com.bluelink.voice.ui.theme.BlueLinkCyan
+import com.bluelink.voice.ui.theme.BlueLinkEmerald
+import com.bluelink.voice.ui.theme.BlueLinkViolet
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 
 @Composable
@@ -80,144 +89,76 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Section: Call Mode
+        // Section: Communication Mode
         item {
-            Text(
-                text = "COMMUNICATION MODE",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+            ModernSectionHeader(
+                title = "Communication Mode",
+                subtitle = "Choose simultaneous voice or walkie-talkie push-to-talk"
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Preferred Audio Mode",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Select whether speech transmits simultaneously (Full-Duplex) or via walkie-talkie button (PTT).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        FilterChip(
-                            selected = callMode == CallMode.FULL_DUPLEX,
-                            onClick = { viewModel.setCallMode(CallMode.FULL_DUPLEX) },
-                            label = { Text("Full-Duplex") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        )
-                        FilterChip(
-                            selected = callMode == CallMode.PUSH_TO_TALK,
-                            onClick = { viewModel.setCallMode(CallMode.PUSH_TO_TALK) },
-                            label = { Text("Push-To-Talk (PTT)") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Radio,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        )
-                    }
-                }
+                ModeSelectCard(
+                    icon = Icons.Default.Mic,
+                    title = "Full-Duplex",
+                    subtitle = "Two-way phone call",
+                    selected = callMode == CallMode.FULL_DUPLEX,
+                    accent = BlueLinkCyan,
+                    onClick = { viewModel.setCallMode(CallMode.FULL_DUPLEX) },
+                    modifier = Modifier.weight(1f)
+                )
+                ModeSelectCard(
+                    icon = Icons.Default.Radio,
+                    title = "Push-To-Talk",
+                    subtitle = "Hold-to-speak PTT",
+                    selected = callMode == CallMode.PUSH_TO_TALK,
+                    accent = BlueLinkEmerald,
+                    onClick = { viewModel.setCallMode(CallMode.PUSH_TO_TALK) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        // Section: Opus Audio Quality
+        // Section: Connection & Reliability
         item {
-            Text(
-                text = "VOICE ENGINE & CODEC",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+            ModernSectionHeader(
+                title = "Connection & Reliability",
+                subtitle = "Control automatic Bluetooth pairing and link recovery"
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Opus VoIP Bitrate",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Configures audio bandwidth over Bluetooth RFCOMM (16 kHz VoIP, 20ms frames).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("12 kbps", "16 kbps", "20 kbps", "24 kbps").forEach { rate ->
-                            FilterChip(
-                                selected = selectedBitrate == rate,
-                                onClick = { selectedBitrate = rate },
-                                label = { Text(rate) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section: Reconnection & Auto-Connect Settings
-        item {
-            Text(
-                text = "CONNECTION & RELIABILITY",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
+            Spacer(modifier = Modifier.height(10.dp))
+            ModernSurfaceCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        ModernIconBadge(
+                            icon = Icons.Default.BluetoothConnected,
+                            tint = BlueLinkEmerald,
+                            size = 40.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = "Auto-Connect Paired Devices",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             val subtitle = if (!autoConnectSettings.isAutoConnectEnabled &&
                                 autoConnectSettings.enabledAddresses.isNotEmpty()
                             ) {
-                                "Automatically connect to paired BlueLink devices (enabled for ${autoConnectSettings.enabledAddresses.size} device(s))."
+                                "Enabled individually for ${autoConnectSettings.enabledAddresses.size} device(s)."
                             } else {
-                                "Automatically connect to paired BlueLink devices when the app is active or Bluetooth turns on."
+                                "Automatically connect when paired peers are nearby."
                             }
                             Text(
                                 text = subtitle,
@@ -233,24 +174,30 @@ fun SettingsScreen(
 
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     )
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        ModernIconBadge(
+                            icon = Icons.Default.Refresh,
+                            tint = BlueLinkCyan,
+                            size = 40.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
-                                text = "Auto-Reconnect on Dropped Link",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "Auto-Reconnect Dropped Link",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Automatically re-establishes RFCOMM socket if connection drops unexpectedly.",
+                                text = "Re-establishes RFCOMM socket if connection drops.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -264,38 +211,99 @@ fun SettingsScreen(
             }
         }
 
-        // Section: Saved Authorized Devices (Security)
+        // Section: Opus Audio Quality
         item {
-            Text(
-                text = "AUTHORIZED IDENTITIES (${authorizedDevices.size})",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+            ModernSectionHeader(
+                title = "Voice Engine & Codec",
+                subtitle = "16 kHz Concentus Opus VoIP (20ms frames)"
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            ModernSurfaceCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ModernIconBadge(
+                            icon = Icons.Default.GraphicEq,
+                            tint = BlueLinkViolet,
+                            size = 38.dp,
+                            iconSize = 19.dp
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Opus Bitrate",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Higher bitrate improves vocal clarity over Bluetooth.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("12 kbps", "16 kbps", "20 kbps", "24 kbps").forEach { rate ->
+                            val isSelected = selectedBitrate == rate
+                            Surface(
+                                onClick = { selectedBitrate = rate },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = rate,
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section: Authorized Identities
+        item {
+            ModernSectionHeader(
+                title = "Trusted Identities",
+                count = authorizedDevices.size,
+                subtitle = "Cryptographically verified peers"
+            )
         }
 
         if (authorizedDevices.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                ) {
+                ModernSurfaceCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                        ModernIconBadge(
+                            icon = Icons.Default.Security,
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 40.dp,
+                            iconSize = 20.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "No saved device identities yet. Devices become authorized after fingerprint verification.",
+                            text = "No verified peers yet. Devices appear here after 6-digit SAS verification.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -303,38 +311,47 @@ fun SettingsScreen(
                 }
             }
         } else {
-            items(authorizedDevices) { dev ->
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
+            items(authorizedDevices, key = { it.address }) { dev ->
+                ModernSurfaceCard(cornerRadius = 16.dp) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = Color(0xFF4ADE80),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ContactAvatar(
+                                displayName = dev.name.ifBlank { dev.address },
+                                address = dev.address,
+                                isConnected = false,
+                                size = 40.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = dev.name.ifBlank { dev.address },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = BlueLinkEmerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                                 Text(
-                                    text = dev.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    text = dev.address,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Text(
-                                text = dev.address,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         IconButton(onClick = { viewModel.revokeAuthorizedDevice(dev.address) }) {
                             Icon(
@@ -348,48 +365,91 @@ fun SettingsScreen(
             }
         }
 
+        // Section: Help & Tutorial
+        item {
+            ModernSectionHeader(
+                title = "Help & Walkthrough"
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ModernSurfaceCard(
+                onClick = { viewModel.replayOnboarding() },
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ModernIconBadge(
+                            icon = Icons.AutoMirrored.Filled.HelpOutline,
+                            tint = MaterialTheme.colorScheme.primary,
+                            size = 42.dp,
+                            iconSize = 21.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "How BlueLink Works",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Replay the step-by-step first-time tutorial",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "Replay",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Section: About & Developer
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "ABOUT & DEVELOPER",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            ModernSectionHeader(title = "About BlueLink")
+            Spacer(modifier = Modifier.height(10.dp))
+            ModernSurfaceCard {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // App Logo & App Name
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF0F172A))
-                            .border(2.dp, Color(0xFF38BDF8), CircleShape)
+                            .background(Color(0xFF0B1220))
+                            .border(2.dp, BlueLinkCyan.copy(alpha = 0.7f), CircleShape)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_bluelink_logo),
                             contentDescription = "BlueLink Logo",
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(46.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "BlueLink Voice",
+                        text = "BlueLink",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -406,36 +466,42 @@ fun SettingsScreen(
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
                             val code = PackageInfoCompat.getLongVersionCode(pkgInfo)
-                            "Version ${pkgInfo.versionName ?: "2.2"} (Build $code)"
-                        }.getOrDefault("Version 2.2")
+                            "Version ${pkgInfo.versionName ?: "3.0"} (Build $code)"
+                        }.getOrDefault("Version 3.0")
                     }
-                    Text(
-                        text = appVersionText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = appVersionText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "Offline peer-to-peer Bluetooth voice calling and walkie-talkie app with authenticated end-to-end encryption. Works 100% without mobile data, Wi-Fi, or cloud servers.",
+                        text = "100% offline peer-to-peer voice calling, live video, encrypted chat, and friend finding over direct Bluetooth—no internet or servers.",
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Developer Card
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -450,7 +516,7 @@ fun SettingsScreen(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
 
@@ -460,19 +526,19 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "Babu Lal Mandal",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Default.Verified,
                                     contentDescription = "Verified Developer",
-                                    tint = Color(0xFF38BDF8),
+                                    tint = BlueLinkCyan,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                             Text(
-                                text = "Lead Android Developer & Architect",
+                                text = "Creator & Lead Android Developer",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
@@ -496,29 +562,14 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Tech Stack Chips
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "Kotlin • Jetpack Compose • Opus 16kHz • AES-256-GCM",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Privacy Policy clickable link
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    // Privacy Policy Pill
+                    Surface(
+                        color = BlueLinkEmerald.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 val intent = Intent(
                                     Intent.ACTION_VIEW,
@@ -526,31 +577,33 @@ fun SettingsScreen(
                                 )
                                 runCatching { context.startActivity(intent) }
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Privacy Policy: 100% Offline • View Policy",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF10B981),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = BlueLinkEmerald,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Privacy Policy • 100% Offline",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BlueLinkEmerald,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "© 2026 Babu Lal Mandal. All rights reserved.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 10.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 }
             }
@@ -558,28 +611,86 @@ fun SettingsScreen(
 
         // Section: System & Diagnostics
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "SYSTEM & DIAGNOSTICS",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(text = "Android OS: API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Transport: Bluetooth Classic RFCOMM", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Cryptography: ECDH P-256 + AES-256-GCM + SHA-256", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Audio Codec: Concentus Opus (16 kHz, 20ms)", style = MaterialTheme.typography.bodySmall)
-                    Text(text = "Hardware Acoustic Echo Canceler: Supported", style = MaterialTheme.typography.bodySmall)
+            ModernSectionHeader(title = "System & Diagnostics")
+            Spacer(modifier = Modifier.height(10.dp))
+            ModernSurfaceCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DiagRow("Android OS", "API ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})")
+                    DiagRow("Transport", "Bluetooth Classic RFCOMM + BLE")
+                    DiagRow("Encryption", "ECDH P-256 + AES-256-GCM")
+                    DiagRow("Audio Codec", "Concentus Opus 16 kHz (20ms)")
+                    DiagRow("Echo Canceler", "Hardware AEC Supported")
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun ModeSelectCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            ModernIconBadge(
+                icon = icon,
+                tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 38.dp,
+                iconSize = 19.dp
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) accent else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }

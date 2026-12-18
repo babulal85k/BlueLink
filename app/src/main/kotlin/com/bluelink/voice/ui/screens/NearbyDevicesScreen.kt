@@ -22,24 +22,28 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.ui.components.DeviceItem
+import com.bluelink.voice.ui.components.ModernIconBadge
+import com.bluelink.voice.ui.components.ModernSectionHeader
+import com.bluelink.voice.ui.components.ModernSurfaceCard
+import com.bluelink.voice.ui.theme.BlueLinkAmber
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 
 @Composable
@@ -64,74 +68,75 @@ fun NearbyDevicesScreen(
         contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Permissions banner if not granted
         if (!hasPermissions) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    shape = RoundedCornerShape(16.dp)
+                ModernSurfaceCard(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
+                            ModernIconBadge(
+                                icon = Icons.Default.Security,
+                                tint = MaterialTheme.colorScheme.error,
+                                size = 38.dp,
+                                iconSize = 19.dp
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Permissions Required",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Permissions Required",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = "Bluetooth and Nearby Devices permissions are needed to scan.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Bluetooth and Nearby Devices permissions are required to scan for peers.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = onRequestPermissions,
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Text("Grant Permissions")
+                            Text("Grant Permissions", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // Bluetooth Disabled Banner
         if (!isBluetoothEnabled) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                    shape = RoundedCornerShape(16.dp)
+                ModernSurfaceCard(
+                    containerColor = BlueLinkAmber.copy(alpha = 0.14f),
+                    borderColor = BlueLinkAmber.copy(alpha = 0.4f)
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Default.BluetoothDisabled,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
+                        ModernIconBadge(
+                            icon = Icons.Default.BluetoothDisabled,
+                            tint = BlueLinkAmber,
+                            size = 40.dp,
+                            iconSize = 20.dp
                         )
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
                                 text = "Bluetooth is Turned Off",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Turn on Bluetooth in device settings to discover nearby devices.",
+                                text = "Enable Bluetooth in system settings to discover nearby phones & watches.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -139,59 +144,76 @@ fun NearbyDevicesScreen(
             }
         }
 
+        // Modern Radar Scan Control Card
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "NEARBY BLUETOOTH DEVICES",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Text(
-                        text = "${discoveredDevices.size} call-capable devices found",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            ModernSurfaceCard(
+                borderColor = if (isDiscovering) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                 }
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ModernSectionHeader(
+                        title = "Discover Nearby Peers",
+                        count = discoveredDevices.size,
+                        subtitle = "Only call- & chat-capable phones, tablets & watches are shown"
+                    )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    activity?.let { act ->
-                        FilledTonalButton(
-                            onClick = { viewModel.requestDiscoverable(act) }
-                        ) {
-                            Icon(imageVector = Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Make Visible")
-                        }
+                    if (isDiscovering) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
                     }
 
-                    Button(
-                        onClick = {
-                            if (!hasPermissions) {
-                                onRequestPermissions()
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!hasPermissions) {
+                                    onRequestPermissions()
+                                } else {
+                                    if (isDiscovering) viewModel.stopDiscovery() else viewModel.startDiscovery()
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(vertical = 11.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isDiscovering) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Stop Scan", fontWeight = FontWeight.Bold)
                             } else {
-                                if (isDiscovering) viewModel.stopDiscovery() else viewModel.startDiscovery()
+                                Icon(imageVector = Icons.Default.BluetoothSearching, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Scan Nearby", fontWeight = FontWeight.Bold)
                             }
                         }
-                    ) {
-                        if (isDiscovering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Scanning...")
-                        } else {
-                            Icon(imageVector = Icons.Default.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Scan Nearby")
+
+                        activity?.let { act ->
+                            FilledTonalButton(
+                                onClick = { viewModel.requestDiscoverable(act) },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(vertical = 11.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(imageVector = Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Make Visible", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -200,32 +222,32 @@ fun NearbyDevicesScreen(
 
         if (discoveredDevices.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ModernSurfaceCard {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.BluetoothSearching,
-                            contentDescription = null,
+                        ModernIconBadge(
+                            icon = Icons.Default.BluetoothSearching,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
+                            size = 54.dp,
+                            iconSize = 26.dp,
+                            cornerRadius = 18.dp
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = if (isDiscovering) "Scanning for nearby devices..." else "No nearby devices found",
+                            text = if (isDiscovering) "Scanning Nearby..." else "No Nearby Peers Yet",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tap 'Scan Nearby' to scan, or tap 'Make Visible' on the other phone.",
+                            text = "Tap 'Scan Nearby' here and 'Make Visible' on the other phone or watch to pair.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }

@@ -1,8 +1,8 @@
 package com.bluelink.voice.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,38 +47,36 @@ import com.bluelink.voice.chat.ChatContactSummary
 import com.bluelink.voice.chat.ChatMediaType
 import com.bluelink.voice.chat.ChatTransferState
 import com.bluelink.voice.chat.computeContactInitials
+import com.bluelink.voice.ui.theme.BlueLinkAmber
+import com.bluelink.voice.ui.theme.BlueLinkCyan
+import com.bluelink.voice.ui.theme.BlueLinkEmerald
 import kotlin.math.abs
 
-private val AvatarPalette = listOf(
-    Color(0xFF00A884), // WhatsApp emerald
-    Color(0xFF0284C7), // Sky blue
-    Color(0xFF7C3AED), // Violet
-    Color(0xFFD97706), // Amber
-    Color(0xFF0D9488), // Teal
-    Color(0xFFDB2777), // Rose
-    Color(0xFF2563EB), // Royal blue
-    Color(0xFF059669)  // Green
+private val AvatarGradients = listOf(
+    listOf(Color(0xFF00A884), Color(0xFF059669)),
+    listOf(Color(0xFF0EA5E9), Color(0xFF0284C7)),
+    listOf(Color(0xFF8B5CF6), Color(0xFF6D28D9)),
+    listOf(Color(0xFFF59E0B), Color(0xFFD97706)),
+    listOf(Color(0xFF14B8A6), Color(0xFF0F766E)),
+    listOf(Color(0xFFEC4899), Color(0xFFBE185D)),
+    listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)),
+    listOf(Color(0xFF10B981), Color(0xFF047857))
 )
 
 private val WhatsAppGreen = Color(0xFF25D366)
 private val WhatsAppBlueTick = Color(0xFF53BDEB)
-
-fun avatarColorForAddress(address: String): Color {
-    val index = abs(address.hashCode()) % AvatarPalette.size
-    return AvatarPalette[index]
-}
 
 @Composable
 fun ContactAvatar(
     displayName: String,
     address: String,
     isConnected: Boolean,
+    modifier: Modifier = Modifier,
     isConnecting: Boolean = false,
     size: Dp = 50.dp,
-    borderColor: Color = MaterialTheme.colorScheme.surface,
-    modifier: Modifier = Modifier
+    borderColor: Color = MaterialTheme.colorScheme.surfaceContainerLow
 ) {
-    val bgColor = avatarColorForAddress(address)
+    val gradientColors = AvatarGradients[abs(address.hashCode()) % AvatarGradients.size]
     val initials = computeContactInitials(displayName)
 
     Box(
@@ -88,7 +87,7 @@ fun ContactAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(bgColor),
+                .background(Brush.linearGradient(gradientColors)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -100,7 +99,7 @@ fun ContactAvatar(
         }
 
         if (isConnected || isConnecting) {
-            val dotColor = if (isConnected) WhatsAppGreen else Color(0xFFF59E0B)
+            val dotColor = if (isConnected) WhatsAppGreen else BlueLinkAmber
             val dotSize = (size.value * 0.28f).coerceIn(11f, 16f).dp
             Box(
                 modifier = Modifier
@@ -126,30 +125,33 @@ fun ChatContactRow(
     val hasUnread = contact.unreadCount > 0
     val timestampColor = when {
         hasUnread -> WhatsAppGreen
-        contact.isConnected -> Color(0xFF10B981)
+        contact.isConnected -> BlueLinkEmerald
         else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val cardBg = if (contact.isConnected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (contact.isConnected) {
+        BlueLinkEmerald.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     }
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpenChat),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (contact.isConnected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            }
-        ),
+        onClick = onOpenChat,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ContactAvatar(
@@ -157,7 +159,8 @@ fun ChatContactRow(
                     address = contact.device.address,
                     isConnected = contact.isConnected,
                     isConnecting = contact.isConnecting,
-                    size = 50.dp
+                    size = 52.dp,
+                    borderColor = cardBg
                 )
 
                 Spacer(Modifier.width(12.dp))
@@ -184,7 +187,7 @@ fun ChatContactRow(
                                 Icon(
                                     imageVector = Icons.Default.VerifiedUser,
                                     contentDescription = "Verified contact",
-                                    tint = Color(0xFF10B981),
+                                    tint = BlueLinkEmerald,
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -196,7 +199,7 @@ fun ChatContactRow(
                             text = contact.formattedTimestamp(),
                             style = MaterialTheme.typography.labelSmall,
                             color = timestampColor,
-                            fontWeight = if (hasUnread || contact.isConnected) FontWeight.Bold else FontWeight.Normal
+                            fontWeight = if (hasUnread || contact.isConnected) FontWeight.Bold else FontWeight.Medium
                         )
                     }
 
@@ -276,7 +279,7 @@ fun ChatContactRow(
                     }
 
                     if (onAutoConnectToggle != null || onVoiceCallClick != null || onVideoCallClick != null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -285,33 +288,41 @@ fun ChatContactRow(
                             if (onAutoConnectToggle != null) {
                                 Surface(
                                     onClick = { onAutoConnectToggle(!contact.isAutoConnectEnabled) },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = if (contact.isAutoConnectEnabled) {
-                                        Color(0xFF10B981).copy(alpha = 0.16f)
+                                        BlueLinkEmerald.copy(alpha = 0.14f)
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-                                    }
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (contact.isAutoConnectEnabled) {
+                                            BlueLinkEmerald.copy(alpha = 0.35f)
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.BluetoothConnected,
                                             contentDescription = null,
                                             tint = if (contact.isAutoConnectEnabled) {
-                                                Color(0xFF10B981)
+                                                BlueLinkEmerald
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
                                             modifier = Modifier.size(13.dp)
                                         )
-                                        Spacer(Modifier.width(4.dp))
+                                        Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = if (contact.isAutoConnectEnabled) "Auto-connect ON" else "Auto-connect OFF",
+                                            text = if (contact.isAutoConnectEnabled) "Auto-connect" else "Auto-connect off",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (contact.isAutoConnectEnabled) {
-                                                Color(0xFF10B981)
+                                                BlueLinkEmerald
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
@@ -325,22 +336,22 @@ fun ChatContactRow(
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (onVideoCallClick != null) {
                                     IconButton(
                                         onClick = onVideoCallClick,
                                         colors = IconButtonDefaults.iconButtonColors(
-                                            containerColor = Color(0xFF0284C7).copy(alpha = 0.16f),
-                                            contentColor = Color(0xFF38BDF8)
+                                            containerColor = BlueLinkCyan.copy(alpha = 0.14f),
+                                            contentColor = BlueLinkCyan
                                         ),
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Videocam,
                                             contentDescription = "Video Call ${contact.displayName}",
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
                                 }
@@ -348,15 +359,15 @@ fun ChatContactRow(
                                     IconButton(
                                         onClick = onVoiceCallClick,
                                         colors = IconButtonDefaults.iconButtonColors(
-                                            containerColor = Color(0xFF10B981).copy(alpha = 0.18f),
-                                            contentColor = Color(0xFF10B981)
+                                            containerColor = BlueLinkEmerald.copy(alpha = 0.16f),
+                                            contentColor = BlueLinkEmerald
                                         ),
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Call,
                                             contentDescription = "Voice Call ${contact.displayName}",
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
                                 }
