@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.wear.compose.material3.TitleCard
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.security.PeerVerificationStatus
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
 
 @Composable
@@ -43,8 +46,8 @@ fun WearSecurityScreen(
     viewModel: VoiceCallViewModel
 ) {
     val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
-    val activeFingerprint by viewModel.activeFingerprint.collectAsStateWithLifecycle()
-    val isVerified by viewModel.isDeviceVerified.collectAsStateWithLifecycle()
+    val dashboard by viewModel.securityDashboard.collectAsStateWithLifecycle()
+    val session = dashboard.activeSession
 
     val connectedDevice = (connectionState as? BluetoothConnectionState.Connected)?.device
     val listState = rememberTransformingLazyColumnState()
@@ -73,7 +76,11 @@ fun WearSecurityScreen(
                     transformation = SurfaceTransformation(transformationSpec)
                 ) {
                     Text(
-                        text = if (isVerified) "Trusted Peer" else "Security",
+                        text = when (session.verificationStatus) {
+                            PeerVerificationStatus.VERIFIED -> "Verified Session"
+                            PeerVerificationStatus.IDENTITY_CHANGED -> "Identity Warning"
+                            else -> "Security (${dashboard.totalVerifiedCount})"
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -85,14 +92,18 @@ fun WearSecurityScreen(
                     TitleCard(
                         title = {
                             Text(
-                                text = "Not Connected",
+                                text = "No Active Session",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         subtitle = {
                             Text(
-                                text = "Connect to a BlueLink peer to compare SAS codes",
+                                text = if (dashboard.totalVerifiedCount == 0) {
+                                    "No verified contacts yet. Connect to compare 6-digit SAS."
+                                } else {
+                                    "${dashboard.totalVerifiedCount} verified contact(s) saved offline."
+                                },
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -117,28 +128,36 @@ fun WearSecurityScreen(
                     TitleCard(
                         title = {
                             Text(
-                                text = connectedDevice.name.ifBlank { "Bluetooth Device" },
+                                text = session.peerDisplayName ?: connectedDevice.name.ifBlank { "Bluetooth Device" },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         subtitle = {
                             Text(
-                                text = connectedDevice.address,
-                                maxLines = 1,
+                                text = session.connectionStatusLabel,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         time = {
+                            val icon = when (session.verificationStatus) {
+                                PeerVerificationStatus.VERIFIED -> Icons.Default.CheckCircle
+                                PeerVerificationStatus.IDENTITY_CHANGED,
+                                PeerVerificationStatus.SAS_FAILED -> Icons.Default.WarningAmber
+                                else -> Icons.Default.Lock
+                            }
+                            val tint = when (session.verificationStatus) {
+                                PeerVerificationStatus.VERIFIED -> MaterialTheme.colorScheme.tertiary
+                                PeerVerificationStatus.IDENTITY_CHANGED,
+                                PeerVerificationStatus.SAS_FAILED -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.primary
+                            }
                             Icon(
-                                imageVector = if (isVerified) Icons.Default.CheckCircle else Icons.Default.Lock,
+                                imageVector = icon,
                                 contentDescription = null,
                                 modifier = Modifier.size(ButtonDefaults.IconSize),
-                                tint = if (isVerified) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                }
+                                tint = tint
                             )
                         },
                         modifier = Modifier
@@ -149,18 +168,45 @@ fun WearSecurityScreen(
                     )
                 }
 
+                if (session.verificationStatus == PeerVerificationStatus.IDENTITY_CHANGED) {
+                    item {
+                        TitleCard(
+                            title = {
+                                Text(
+                                    text = "Identity Changed!",
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            subtitle = {
+                                Text(
+                                    text = "Peer key changed. Compare 6-digit SAS before trusting.",
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .transformedHeight(this, transformationSpec)
+                                .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                            transformation = SurfaceTransformation(transformationSpec)
+                        )
+                    }
+                }
+
                 item {
                     TitleCard(
                         title = {
                             Text(
-                                text = "SAS Code",
+                                text = "6-Digit SAS Code",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         },
                         subtitle = {
                             Text(
-                                text = activeFingerprint?.numericCode ?: "--- ---",
+                                text = session.sasCode ?: "--- ---",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -172,14 +218,18 @@ fun WearSecurityScreen(
                         transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         Text(
-                            text = activeFingerprint?.hexFingerprint ?: "---- ---- ---- ----",
+                            text = session.fingerprintHex ?: "Negotiating ECDH P-256...",
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace
                         )
                     }
                 }
 
-                if (!isVerified) {
+                val canConfirm = session.sasCode != null &&
+                    (session.verificationStatus == PeerVerificationStatus.PENDING_SAS ||
+                        session.verificationStatus == PeerVerificationStatus.IDENTITY_CHANGED)
+
+                if (canConfirm) {
                     item {
                         Button(
                             onClick = { showConfirmDialog = true },
@@ -192,7 +242,7 @@ fun WearSecurityScreen(
                             },
                             label = {
                                 Text(
-                                    text = "Verify & Trust",
+                                    text = "Confirm SAS & Trust",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -200,6 +250,35 @@ fun WearSecurityScreen(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.tertiary,
                                 contentColor = MaterialTheme.colorScheme.onTertiary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .transformedHeight(this, transformationSpec)
+                                .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                            transformation = SurfaceTransformation(transformationSpec)
+                        )
+                    }
+
+                    item {
+                        Button(
+                            onClick = { viewModel.rejectDeviceVerification() },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "Codes Don't Match",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -219,7 +298,7 @@ fun WearSecurityScreen(
         title = { Text("Trust Device?") },
         text = {
             Text(
-                text = "Confirm SAS code ${activeFingerprint?.numericCode ?: ""} matches the other device."
+                text = "Confirm 6-digit SAS code ${session.sasCode ?: ""} matches the other device."
             )
         },
         confirmButton = {

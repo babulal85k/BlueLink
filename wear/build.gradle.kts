@@ -6,21 +6,34 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
-val keystoreProperties = Properties().apply {
-  if (keystorePropertiesFile.exists()) {
-    keystorePropertiesFile.inputStream().use(::load)
+fun loadSigningProps(fileName: String): Properties {
+  val f = rootProject.file(fileName)
+  return Properties().apply {
+    if (f.exists()) f.inputStream().use(::load)
   }
 }
-val releaseStorePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
-val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
-val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
-val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
-val hasReleaseSigning = releaseStorePath.isNotEmpty() &&
-  file(releaseStorePath).exists() &&
-  releaseStorePassword.isNotEmpty() &&
-  releaseKeyAlias.isNotEmpty() &&
-  releaseKeyPassword.isNotEmpty()
+
+val freeSigningProps = loadSigningProps("keystore.properties")
+val freeStorePath = freeSigningProps.getProperty("storeFile")?.trim().orEmpty()
+val freeStorePassword = freeSigningProps.getProperty("storePassword")?.trim().orEmpty()
+val freeKeyAlias = freeSigningProps.getProperty("keyAlias")?.trim().orEmpty()
+val freeKeyPassword = freeSigningProps.getProperty("keyPassword")?.trim().orEmpty()
+val hasFreeReleaseSigning = freeStorePath.isNotEmpty() &&
+  file(freeStorePath).exists() &&
+  freeStorePassword.isNotEmpty() &&
+  freeKeyAlias.isNotEmpty() &&
+  freeKeyPassword.isNotEmpty()
+
+val proSigningProps = loadSigningProps("keystore.pro.properties")
+val proStorePath = proSigningProps.getProperty("storeFile")?.trim().orEmpty()
+val proStorePassword = proSigningProps.getProperty("storePassword")?.trim().orEmpty()
+val proKeyAlias = proSigningProps.getProperty("keyAlias")?.trim().orEmpty()
+val proKeyPassword = proSigningProps.getProperty("keyPassword")?.trim().orEmpty()
+val hasProReleaseSigning = proStorePath.isNotEmpty() &&
+  file(proStorePath).exists() &&
+  proStorePassword.isNotEmpty() &&
+  proKeyAlias.isNotEmpty() &&
+  proKeyPassword.isNotEmpty()
 
 android {
   namespace = "com.bluelink.voice.wear"
@@ -35,21 +48,55 @@ android {
   }
 
   signingConfigs {
-    create("release") {
-      if (hasReleaseSigning) {
-        storeFile = file(releaseStorePath)
-        storePassword = releaseStorePassword
-        keyAlias = releaseKeyAlias
-        keyPassword = releaseKeyPassword
+    create("freeRelease") {
+      if (hasFreeReleaseSigning) {
+        storeFile = file(freeStorePath)
+        storePassword = freeStorePassword
+        keyAlias = freeKeyAlias
+        keyPassword = freeKeyPassword
+      }
+    }
+    create("proRelease") {
+      if (hasProReleaseSigning) {
+        storeFile = file(proStorePath)
+        storePassword = proStorePassword
+        keyAlias = proKeyAlias
+        keyPassword = proKeyPassword
+      }
+    }
+  }
+
+  flavorDimensions += "tier"
+  productFlavors {
+    create("free") {
+      dimension = "tier"
+      applicationId = "com.bluelink.voice"
+      versionCode = 1007
+      versionName = "3.0-wear"
+      buildConfigField("boolean", "IS_PRO_EDITION", "false")
+      buildConfigField("String", "EDITION_NAME", "\"BlueLink\"")
+      if (hasFreeReleaseSigning) {
+        signingConfig = signingConfigs.getByName("freeRelease")
+      }
+    }
+    create("pro") {
+      dimension = "tier"
+      applicationId = "com.bluelink.voice.pro"
+      versionCode = 1001
+      versionName = "1.0.0-pro-wear"
+      buildConfigField("boolean", "IS_PRO_EDITION", "true")
+      buildConfigField("String", "EDITION_NAME", "\"BlueLink Pro\"")
+      if (hasProReleaseSigning) {
+        signingConfig = signingConfigs.getByName("proRelease")
       }
     }
   }
 
   buildTypes {
+    debug {
+      signingConfig = signingConfigs.getByName("debug")
+    }
     release {
-      if (hasReleaseSigning) {
-        signingConfig = signingConfigs.getByName("release")
-      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -64,7 +111,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

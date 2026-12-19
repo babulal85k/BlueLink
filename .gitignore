@@ -15,9 +15,17 @@ app/build/
 local.properties
 *.hprof
 keystore.properties
+keystore.*.properties
 signing.properties
 *.jks
 *.keystore
 *.p12
 .scratch/
+tmp/
+app/release/
+pro/release/
+wear/release/
+**/node_modules/
+*serviceAccount*.json
+*firebase-adminsdk*.json
 

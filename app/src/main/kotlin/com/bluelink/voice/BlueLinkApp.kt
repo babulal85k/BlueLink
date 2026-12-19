@@ -8,7 +8,12 @@ import com.bluelink.voice.common.OnboardingPreferences
 import com.bluelink.voice.domain.CallManager
 import com.bluelink.voice.find.FindRepository
 import com.bluelink.voice.permissions.PermissionManager
+import com.bluelink.voice.pro.AppEdition
 
+/**
+ * BlueLink Free (`com.bluelink.voice`) Application entry point.
+ * 100% offline peer-to-peer Bluetooth application with zero Firebase or cloud dependencies.
+ */
 class BlueLinkApp : Application(), BlueLinkAppProvider {
 
     override lateinit var bluetoothController: BluetoothController
@@ -26,6 +31,8 @@ class BlueLinkApp : Application(), BlueLinkAppProvider {
     override lateinit var onboardingPreferences: OnboardingPreferences
         private set
 
+    override val appEdition: AppEdition = AppEdition.FREE
+
     override val launchActivityClass: Class<*> = MainActivity::class.java
 
     override fun onCreate() {
@@ -41,8 +48,6 @@ class BlueLinkApp : Application(), BlueLinkAppProvider {
             locationExchange = findRepository.locationExchange
         )
 
-        // Start RFCOMM listening server if Bluetooth is on and permissions are granted.
-        // Foreground service is started from the foreground UI once permissions are confirmed.
         if (bluetoothController.isBluetoothEnabled.value && PermissionManager.hasBluetoothPermissions(this)) {
             bluetoothController.startServer()
         }

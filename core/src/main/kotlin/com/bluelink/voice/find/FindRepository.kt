@@ -87,6 +87,7 @@ class FindRepository(
     private var isFindUiActive = false
 
     init {
+        callManager.attachLocationExchange(locationExchange)
         proximityManager.updateAlertSettings(_uiState.value.alertSettings)
 
         scope.launch {
@@ -356,8 +357,11 @@ class FindRepository(
 
     fun approvePeerAuthorization() {
         val conn = bluetoothController.connectionState.value as? BluetoothConnectionState.Connected ?: return
-        locationExchange.approveCurrentPeer(conn.device)
-        callManager.approveDeviceVerification(conn.device)
+        val approved = locationExchange.approveCurrentPeer(conn.device)
+        if (!approved) {
+            scope.launch { _userEvents.emit("Waiting for encrypted key exchange to finish before verification") }
+            return
+        }
         refreshAutoShareToggleState()
         sendDeviceInfoSnapshot()
         maybeTriggerMutualTrustedAutoShare()
@@ -401,17 +405,7 @@ class FindRepository(
     fun sendDeviceInfoSnapshot() {
         if (!locationExchange.isEncryptedSessionReady.value) return
         val conn = bluetoothController.connectionState.value as? BluetoothConnectionState.Connected
-        val localName = try {
-            if (PermissionManager.hasBluetoothPermissions(context)) {
-                bluetoothController.bluetoothAdapter?.name?.takeIf { it.isNotBlank() } ?: Build.MODEL
-            } else {
-                Build.MODEL
-            }
-        } catch (_: SecurityException) {
-            Build.MODEL
-        } catch (_: Exception) {
-            Build.MODEL
-        }
+        val localModel = formatLocalDeviceModel()
         val (batteryPct, isCharging) = readBatteryStatus()
         val peerTrustsUs = conn != null && callManager.authorizedStorage.isDeviceAuthorized(conn.device.address)
         val autoShare = if (conn != null) {
@@ -422,7 +416,7 @@ class FindRepository(
         }
 
         val info = DeviceInfoPayload(
-            deviceName = localName,
+            deviceName = localModel,
             deviceIdentity = locationExchange.localIdentityLabel,
             batteryPercent = batteryPct,
             isCharging = isCharging,
@@ -739,6 +733,17 @@ class FindRepository(
             .putInt(KEY_ALERT_INTERVAL_SEC, settings.alertIntervalSeconds)
             .putFloat(KEY_APPROACH_THRESHOLD_M, settings.approachThresholdMeters)
             .apply()
+    }
+
+    private fun formatLocalDeviceModel(): String {
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        return when {
+            model.isBlank() -> manufacturer.ifBlank { "Android Device" }
+            manufacturer.isBlank() -> model
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "${manufacturer.replaceFirstChar { it.uppercaseChar() }} $model"
+        }
     }
 
     companion object {

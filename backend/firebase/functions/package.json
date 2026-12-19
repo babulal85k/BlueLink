@@ -1,0 +1,13 @@
+{
+  "name": "bluelink-pro-global-track-functions",
+  "description": "Server-side Pro entitlement validation, Global Track mutual consent grants, alerts, and account deletion for BlueLink Pro (com.bluelink.voice.pro)",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0",
+    "google-auth-library": "^9.15.0"
+  }
+}

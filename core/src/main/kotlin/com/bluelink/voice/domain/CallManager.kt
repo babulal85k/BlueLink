@@ -19,6 +19,8 @@ import com.bluelink.voice.common.BluetoothConnectionState
 import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.common.CallState
 import com.bluelink.voice.common.CallStatistics
+import com.bluelink.voice.location.LocationExchange
+import com.bluelink.voice.security.ActiveSecureSessionState
 import com.bluelink.voice.security.AuthorizedDeviceStorage
 import com.bluelink.voice.security.DeviceIdentity
 import com.bluelink.voice.security.VerificationFingerprint
@@ -69,6 +71,13 @@ class CallManager(
     private val _isDeviceVerified = MutableStateFlow(false)
     val isDeviceVerified: StateFlow<Boolean> = _isDeviceVerified.asStateFlow()
 
+    private val _activeSecureSession = MutableStateFlow(ActiveSecureSessionState())
+    val activeSecureSession: StateFlow<ActiveSecureSessionState> = _activeSecureSession.asStateFlow()
+
+    @Volatile
+    private var attachedLocationExchange: LocationExchange? = null
+    private var locationExchangeSyncJobs: List<Job> = emptyList()
+
     private val _callStatistics = MutableStateFlow(CallStatistics())
     val callStatistics: StateFlow<CallStatistics> = _callStatistics.asStateFlow()
 
@@ -93,6 +102,9 @@ class CallManager(
     private var audioPlayer: AudioPlayer? = null
 
     init {
+        com.bluelink.voice.bluetooth.BluetoothController.serverServiceStarter = { ctx ->
+            com.bluelink.voice.service.BluetoothServerService.startIfAllowed(ctx)
+        }
         bluetoothController.setAuthorizedAddressesProvider {
             authorizedStorage.authorizedDevices.value
                 .filter { it.isVerified }
@@ -113,10 +125,14 @@ class CallManager(
                 when (connState) {
                     is BluetoothConnectionState.Connected -> {
                         callController.onBluetoothConnected(connState.device)
-                        checkDeviceVerification(connState.device)
                     }
                     is BluetoothConnectionState.Disconnected -> {
                         callController.onBluetoothDisconnected()
+                        if (attachedLocationExchange == null) {
+                            _activeFingerprint.value = null
+                            _isDeviceVerified.value = false
+                            _activeSecureSession.value = ActiveSecureSessionState()
+                        }
                         val current = _callState.value
                         if (current !is CallState.Idle && current !is CallState.Ended) {
                             endCallInternal("Connection lost")
@@ -126,41 +142,53 @@ class CallManager(
                 }
             }
         }
+    }
 
-        // Keep verification status synchronized with Find / Security tab approvals
-        scope.launch {
-            authorizedStorage.authorizedDevices.collect {
-                val conn = bluetoothController.connectionState.value
-                if (conn is BluetoothConnectionState.Connected) {
-                    _isDeviceVerified.value = authorizedStorage.isDeviceAuthorized(conn.device.address)
-                } else {
-                    _isDeviceVerified.value = false
+    /**
+     * Connects [CallManager] to the single ECDH P-256 + 6-digit SAS verification engine owned by
+     * [LocationExchange] so Call, Find, Chat, Settings, and Security tabs all share one source of truth.
+     */
+    @Synchronized
+    fun attachLocationExchange(locationExchange: LocationExchange) {
+        if (attachedLocationExchange === locationExchange) return
+        locationExchangeSyncJobs.forEach { it.cancel() }
+        attachedLocationExchange = locationExchange
+        locationExchangeSyncJobs = listOf(
+            scope.launch {
+                locationExchange.activeSessionState.collect { session ->
+                    _activeSecureSession.value = session
+                }
+            },
+            scope.launch {
+                locationExchange.verificationFingerprint.collect { fp ->
+                    _activeFingerprint.value = fp
+                }
+            },
+            scope.launch {
+                locationExchange.isPeerAuthorized.collect { verified ->
+                    _isDeviceVerified.value = verified
                 }
             }
-        }
-    }
-
-    private fun checkDeviceVerification(device: BluetoothDeviceModel) {
-        val authDevice = authorizedStorage.getAuthorizedDevice(device.address)
-        if (authDevice != null && authDevice.isVerified) {
-            _isDeviceVerified.value = true
-        } else {
-            _isDeviceVerified.value = false
-            // Generate verification fingerprint
-            val dummyRemotePub = device.address.toByteArray(Charsets.UTF_8)
-            val fp = deviceIdentity.computeVerificationFingerprint(dummyRemotePub)
-            _activeFingerprint.value = fp
-        }
-    }
-
-    fun approveDeviceVerification(device: BluetoothDeviceModel) {
-        authorizedStorage.saveAuthorizedDevice(
-            address = device.address,
-            name = device.name,
-            publicKeyBytes = device.address.toByteArray(Charsets.UTF_8),
-            isVerified = true
         )
-        _isDeviceVerified.value = true
+    }
+
+    fun approveDeviceVerification(device: BluetoothDeviceModel): Boolean {
+        return attachedLocationExchange?.approveCurrentPeer(device) ?: false
+    }
+
+    fun rejectDeviceVerification(
+        reason: String = "6-digit SAS codes did not match. Device was not trusted."
+    ): Boolean {
+        return attachedLocationExchange?.rejectCurrentPeerSas(reason) ?: false
+    }
+
+    fun revokeDeviceTrust(address: String) {
+        val exchange = attachedLocationExchange
+        if (exchange != null) {
+            exchange.revokeDeviceTrust(address)
+        } else {
+            authorizedStorage.revokeDevice(address)
+        }
     }
 
     private fun handleIncomingProtocolMessage(message: ProtocolMessage) {
@@ -245,8 +273,10 @@ class CallManager(
             is ProtocolMessage.ChatText,
             is ProtocolMessage.ChatMediaMeta,
             is ProtocolMessage.ChatMediaChunk,
-            is ProtocolMessage.ChatMediaAck -> {
-                // Handled by connection, Find LocationExchange, or ChatRepository
+            is ProtocolMessage.ChatMediaAck,
+            is ProtocolMessage.ProGroupPacket,
+            is ProtocolMessage.ProWearSync -> {
+                // Handled by connection, Find LocationExchange, ChatRepository, or Pro Group/Wear modules
             }
         }
     }

@@ -22,6 +22,13 @@ kotlin {
 }
 
 dependencies {
+  api(project(":core:common"))
+  api(project(":core:security"))
+  api(project(":core:protocol"))
+  api(project(":core:bluetooth"))
+  api(project(":core:calling"))
+  api(project(":core:maps"))
+
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.ktx)
   implementation(libs.kotlinx.coroutines.android)

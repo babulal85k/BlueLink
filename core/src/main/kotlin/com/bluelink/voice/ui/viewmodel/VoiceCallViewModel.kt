@@ -19,16 +19,22 @@ import com.bluelink.voice.common.OnboardingPreferences
 import com.bluelink.voice.data.BluetoothDeviceRepository
 import com.bluelink.voice.domain.CallManager
 import com.bluelink.voice.permissions.PermissionManager
+import com.bluelink.voice.security.ActiveSecureSessionState
 import com.bluelink.voice.security.AuthorizedDevice
+import com.bluelink.voice.security.SecurityDashboardSummary
 import com.bluelink.voice.security.VerificationFingerprint
+import com.bluelink.voice.security.buildSecurityDashboardSummary
 import com.bluelink.voice.service.BluetoothServerService
 import com.bluelink.voice.video.AssembledVideoFrame
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class VoiceCallViewModel(
@@ -55,6 +61,23 @@ class VoiceCallViewModel(
     val activeFingerprint: StateFlow<VerificationFingerprint?> = callManager.activeFingerprint
     val isDeviceVerified: StateFlow<Boolean> = callManager.isDeviceVerified
     val authorizedDevices: StateFlow<List<AuthorizedDevice>> = callManager.authorizedStorage.authorizedDevices
+    val activeSecureSession: StateFlow<ActiveSecureSessionState> = callManager.activeSecureSession
+
+    val securityDashboard: StateFlow<SecurityDashboardSummary> = combine(
+        authorizedDevices,
+        pairedDevices,
+        activeSecureSession
+    ) { verified, paired, session ->
+        buildSecurityDashboardSummary(
+            verifiedDevices = verified,
+            pairedDevices = paired,
+            activeSession = session
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SecurityDashboardSummary()
+    )
 
     private val _userMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val userMessage: SharedFlow<String> = _userMessage.asSharedFlow()
@@ -189,11 +212,30 @@ class VoiceCallViewModel(
     }
 
     fun approveDeviceVerification(device: BluetoothDeviceModel) {
-        callManager.approveDeviceVerification(device)
+        val verified = callManager.approveDeviceVerification(device)
+        viewModelScope.launch {
+            if (verified) {
+                _userMessage.emit("${device.name} verified and added to Verified Contacts")
+            } else {
+                _userMessage.emit("Waiting for encrypted ECDH P-256 handshake before confirming SAS")
+            }
+        }
+    }
+
+    fun rejectDeviceVerification() {
+        val rejected = callManager.rejectDeviceVerification()
+        if (rejected) {
+            viewModelScope.launch {
+                _userMessage.emit("SAS verification rejected — peer was NOT trusted")
+            }
+        }
     }
 
     fun revokeAuthorizedDevice(address: String) {
-        callManager.authorizedStorage.revokeDevice(address)
+        callManager.revokeDeviceTrust(address)
+        viewModelScope.launch {
+            _userMessage.emit("Trust revoked. Fresh 6-digit SAS verification will be required.")
+        }
     }
 
     fun setAutoConnectEnabled(enabled: Boolean) {

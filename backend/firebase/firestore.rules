@@ -1,0 +1,446 @@
+rules_version = '2';
+
+// ===============================================================
+// BlueLink Pro — Global Track Firestore Security Rules (Prototype)
+// ===============================================================
+//
+// Strictly exclusive to entitled BlueLink Pro (com.bluelink.voice.pro) accounts.
+// BlueLink Free (com.bluelink.voice) has zero Firebase dependencies and cannot
+// obtain the server-minted `bluelinkPro` custom claim.
+//
+// Assumed Data Model
+// ===============================================================
+//
+// 1. Collection: pro_users/{uid} (Owner-only private settings & PII)
+//    Fields:
+//      - uid: string (required, immutable, == uid)
+//      - displayName: string (required, 1..60 chars)
+//      - sharingEnabled: bool (required)
+//      - historyEnabled: bool (required, default false)
+//      - publicEncryptionKeyBase64: string (required, 1..256 chars)
+//      - fcmToken: string (optional, 0..512 chars)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+// 2. Collection: pro_public_directory/{uid} (Pro-to-Pro lookup, zero PII)
+//    Fields:
+//      - uid: string (required, immutable, == uid)
+//      - displayName: string (required, 1..60 chars)
+//      - proHandle: string (required, 3..32 chars)
+//      - publicEncryptionKeyBase64: string (required, 1..256 chars)
+//      - updatedAt: timestamp (required)
+//
+// 3. Collection: pro_users/{uid}/devices/{deviceId} (Owner-only My Devices)
+//    Fields:
+//      - deviceId: string (required, immutable, == deviceId, 1..64 chars)
+//      - ownerUid: string (required, immutable, == uid)
+//      - deviceName: string (required, 1..64 chars)
+//      - deviceModel: string (required, 1..64 chars)
+//      - encryptedLocationBlob: string (required, 0..2048 chars, AES-256-GCM ciphertext)
+//      - locationIvBase64: string (required, 0..64 chars)
+//      - isLostMode: bool (required)
+//      - batteryPercent: int (required, -1..100)
+//      - isCharging: bool (required)
+//      - isLive: bool (required)
+//      - lastSeenAt: timestamp (required)
+//      - updatedAt: timestamp (required)
+//
+// 4. Collection: pro_users/{uid}/location_history/{entryId} (Owner-only, opt-in)
+//    Fields:
+//      - entryId: string (required, immutable, == entryId, 1..64 chars)
+//      - ownerUid: string (required, immutable, == uid)
+//      - deviceId: string (required, immutable, 1..64 chars)
+//      - encryptedLocationBlob: string (required, 1..2048 chars)
+//      - locationIvBase64: string (required, 1..64 chars)
+//      - recordedAt: timestamp (required, immutable)
+//
+// 5. Collection: pro_users/{uid}/geofences/{geofenceId} (Owner-only)
+//    Fields:
+//      - geofenceId: string (required, immutable, == geofenceId, 1..64 chars)
+//      - ownerUid: string (required, immutable, == uid)
+//      - label: string (required, 1..64 chars)
+//      - latitude: number (required, -90..90)
+//      - longitude: number (required, -180..180)
+//      - radiusMeters: number (required, 25..50000)
+//      - triggerOnEnter: bool (required)
+//      - triggerOnExit: bool (required)
+//      - enabled: bool (required)
+//      - updatedAt: timestamp (required)
+//
+// 6. Collection: pro_tracking_invites/{inviteId} (Pro-to-Pro Invites)
+//    Fields:
+//      - inviteId: string (required, immutable, == inviteId, 1..80 chars)
+//      - fromUid: string (required, immutable)
+//      - fromDisplayName: string (required, immutable, 1..60 chars)
+//      - toUid: string (required, immutable, != fromUid)
+//      - status: string (required, 'pending' | 'accepted' | 'declined' | 'revoked')
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+// 7. Collection: pro_tracking_grants/{grantId} (Server-minted mutual grants)
+//    Document ID: "{sharerUid}_{viewerUid}"
+//    Fields:
+//      - grantId: string (required, immutable)
+//      - sharerUid: string (required, immutable)
+//      - viewerUid: string (required, immutable)
+//      - status: string (required, 'active' | 'revoked')
+//      - encryptedShareKeyForViewer: string (required, 1..1024 chars)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+// 8. Collection: pro_shared_locations/{sharerUid} (Encrypted Global Live / Last-Known)
+//    Fields:
+//      - sharerUid: string (required, immutable, == sharerUid)
+//      - encryptedLocationBlob: string (required, 1..2048 chars)
+//      - locationIvBase64: string (required, 1..64 chars)
+//      - keyEpoch: int (required, >= 1)
+//      - isLive: bool (required)
+//      - sharingPaused: bool (required)
+//      - batteryPercent: int (required, -1..100)
+//      - updatedAt: timestamp (required)
+//
+// 9. Collection: pro_trusted_groups/{groupId} (Pro Cloud Trusted Groups)
+//    Fields:
+//      - groupId: string (required, immutable, == groupId, 1..64 chars)
+//      - ownerUid: string (required, immutable)
+//      - name: string (required, 1..60 chars)
+//      - memberUids: list<string> (required, size <= 20)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Server-minted Pro entitlement claim ONLY — never trusts a client document boolean.
+    function isEntitledProUser() {
+      return isAuthenticated() &&
+        request.auth.token.bluelinkPro == true &&
+        request.auth.token.proPackageId == 'com.bluelink.voice.pro';
+    }
+
+    // Server-minted Super Admin RBAC claim ONLY — never self-assigned by client writes.
+    function isAdmin() {
+      return isAuthenticated() &&
+        request.auth.token.bluelinkAdmin == true;
+    }
+
+    function isOwner(userId) {
+      return isEntitledProUser() && request.auth.uid == userId;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validOptionalStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function hasActiveTrackingGrant(sharerUid, viewerUid) {
+      let grantPath = /databases/$(database)/documents/pro_tracking_grants/$(sharerUid + '_' + viewerUid);
+      return exists(grantPath) && get(grantPath).data.status == 'active';
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidProUser(data, uid) {
+      let allowed = [
+        'uid', 'displayName', 'sharingEnabled', 'historyEnabled',
+        'publicEncryptionKeyBase64', 'fcmToken', 'createdAt', 'updatedAt'
+      ];
+      let required = [
+        'uid', 'displayName', 'sharingEnabled', 'historyEnabled',
+        'publicEncryptionKeyBase64', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        data.uid == uid &&
+        validStr(data.displayName, 1, 60) &&
+        data.sharingEnabled is bool &&
+        data.historyEnabled is bool &&
+        validStr(data.publicEncryptionKeyBase64, 1, 256) &&
+        validOptionalStr(data, 'fcmToken', 512) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicDirectory(data, uid) {
+      let allowed = ['uid', 'displayName', 'proHandle', 'publicEncryptionKeyBase64', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.uid == uid &&
+        validStr(data.displayName, 1, 60) &&
+        validStr(data.proHandle, 3, 32) &&
+        validStr(data.publicEncryptionKeyBase64, 1, 256) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOwnedDevice(data, uid, deviceId) {
+      let allowed = [
+        'deviceId', 'ownerUid', 'deviceName', 'deviceModel',
+        'encryptedLocationBlob', 'locationIvBase64', 'isLostMode',
+        'batteryPercent', 'isCharging', 'isLive', 'lastSeenAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.deviceId == deviceId &&
+        validStr(data.deviceId, 1, 64) &&
+        data.ownerUid == uid &&
+        validStr(data.deviceName, 1, 64) &&
+        validStr(data.deviceModel, 1, 64) &&
+        validStr(data.encryptedLocationBlob, 0, 2048) &&
+        validStr(data.locationIvBase64, 0, 64) &&
+        data.isLostMode is bool &&
+        data.batteryPercent is int && data.batteryPercent >= -1 && data.batteryPercent <= 100 &&
+        data.isCharging is bool &&
+        data.isLive is bool &&
+        data.lastSeenAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryEntry(data, uid, entryId) {
+      let allowed = [
+        'entryId', 'ownerUid', 'deviceId',
+        'encryptedLocationBlob', 'locationIvBase64', 'recordedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.entryId == entryId &&
+        validStr(data.entryId, 1, 64) &&
+        data.ownerUid == uid &&
+        validStr(data.deviceId, 1, 64) &&
+        validStr(data.encryptedLocationBlob, 1, 2048) &&
+        validStr(data.locationIvBase64, 1, 64) &&
+        data.recordedAt is timestamp;
+    }
+
+    function isValidGeofence(data, uid, geofenceId) {
+      let allowed = [
+        'geofenceId', 'ownerUid', 'label', 'latitude', 'longitude',
+        'radiusMeters', 'triggerOnEnter', 'triggerOnExit', 'enabled', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.geofenceId == geofenceId &&
+        validStr(data.geofenceId, 1, 64) &&
+        data.ownerUid == uid &&
+        validStr(data.label, 1, 64) &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.radiusMeters is number && data.radiusMeters >= 25 && data.radiusMeters <= 50000 &&
+        data.triggerOnEnter is bool &&
+        data.triggerOnExit is bool &&
+        data.enabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, inviteId) {
+      let allowed = [
+        'inviteId', 'fromUid', 'fromDisplayName', 'toUid',
+        'status', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.inviteId == inviteId &&
+        validStr(data.inviteId, 1, 80) &&
+        validStr(data.fromUid, 1, 128) &&
+        validStr(data.fromDisplayName, 1, 60) &&
+        validStr(data.toUid, 1, 128) &&
+        data.fromUid != data.toUid &&
+        data.status in ['pending', 'accepted', 'declined', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSharedLocation(data, sharerUid) {
+      let allowed = [
+        'sharerUid', 'encryptedLocationBlob', 'locationIvBase64',
+        'keyEpoch', 'isLive', 'sharingPaused', 'batteryPercent', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.sharerUid == sharerUid &&
+        validStr(data.encryptedLocationBlob, 1, 2048) &&
+        validStr(data.locationIvBase64, 1, 64) &&
+        data.keyEpoch is int && data.keyEpoch >= 1 &&
+        data.isLive is bool &&
+        data.sharingPaused is bool &&
+        data.batteryPercent is int && data.batteryPercent >= -1 && data.batteryPercent <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrustedGroup(data, groupId, ownerUid) {
+      let allowed = ['groupId', 'ownerUid', 'name', 'memberUids', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        data.groupId == groupId &&
+        validStr(data.groupId, 1, 64) &&
+        data.ownerUid == ownerUid &&
+        validStr(data.name, 1, 60) &&
+        data.memberUids is list &&
+        data.memberUids.size() <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /pro_users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidProUser(request.resource.data, uid);
+      allow update: if isOwner(uid) &&
+        isValidProUser(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']);
+      allow delete: if isOwner(uid);
+
+      // My Devices: strictly owner-only access
+      match /devices/{deviceId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          exists(/databases/$(database)/documents/pro_users/$(uid)) &&
+          isValidOwnedDevice(request.resource.data, uid, deviceId);
+        allow update: if isOwner(uid) &&
+          isValidOwnedDevice(request.resource.data, uid, deviceId) &&
+          areImmutableFieldsUnchanged(['deviceId', 'ownerUid']);
+        allow delete: if isOwner(uid);
+      }
+
+      // Optional Location History: owner-only, allowed only when historyEnabled == true
+      match /location_history/{entryId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          exists(/databases/$(database)/documents/pro_users/$(uid)) &&
+          get(/databases/$(database)/documents/pro_users/$(uid)).data.historyEnabled == true &&
+          isValidHistoryEntry(request.resource.data, uid, entryId);
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+
+      // Geofencing & Location Alerts: owner-only
+      match /geofences/{geofenceId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          exists(/databases/$(database)/documents/pro_users/$(uid)) &&
+          isValidGeofence(request.resource.data, uid, geofenceId);
+        allow update: if isOwner(uid) &&
+          isValidGeofence(request.resource.data, uid, geofenceId) &&
+          areImmutableFieldsUnchanged(['geofenceId', 'ownerUid']);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Minimal Pro-to-Pro directory (zero PII)
+    match /pro_public_directory/{uid} {
+      allow read: if isEntitledProUser();
+      allow create: if isOwner(uid) && isValidPublicDirectory(request.resource.data, uid);
+      allow update: if isOwner(uid) &&
+        isValidPublicDirectory(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isOwner(uid);
+    }
+
+    // Pro-to-Pro Global Track Invitations
+    match /pro_tracking_invites/{inviteId} {
+      allow read: if isEntitledProUser() &&
+        (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+
+      allow create: if isEntitledProUser() &&
+        isValidInvite(request.resource.data, inviteId) &&
+        request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        exists(/databases/$(database)/documents/pro_public_directory/$(request.resource.data.toUid));
+
+      allow update: if isEntitledProUser() &&
+        isValidInvite(request.resource.data, inviteId) &&
+        areImmutableFieldsUnchanged(['inviteId', 'fromUid', 'fromDisplayName', 'toUid', 'createdAt']) &&
+        (
+          (resource.data.toUid == request.auth.uid &&
+            resource.data.status == 'pending' &&
+            request.resource.data.status in ['accepted', 'declined']) ||
+          ((resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid) &&
+            resource.data.status in ['pending', 'accepted'] &&
+            request.resource.data.status == 'revoked')
+        );
+
+      allow delete: if isEntitledProUser() &&
+        (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+    }
+
+    // Mutually Approved People Tracking Grants (created/updated ONLY via Cloud Functions Admin SDK)
+    match /pro_tracking_grants/{grantId} {
+      allow read: if isEntitledProUser() &&
+        (resource.data.sharerUid == request.auth.uid || resource.data.viewerUid == request.auth.uid);
+      allow create: if false;
+      allow update: if false;
+      allow delete: if isEntitledProUser() &&
+        (resource.data.sharerUid == request.auth.uid || resource.data.viewerUid == request.auth.uid);
+    }
+
+    // Encrypted Global Shared Locations (Owner + Mutually Approved Active Viewers ONLY)
+    match /pro_shared_locations/{sharerUid} {
+      allow read: if isEntitledProUser() &&
+        (request.auth.uid == sharerUid || hasActiveTrackingGrant(sharerUid, request.auth.uid));
+      allow create: if isOwner(sharerUid) && isValidSharedLocation(request.resource.data, sharerUid);
+      allow update: if isOwner(sharerUid) &&
+        isValidSharedLocation(request.resource.data, sharerUid) &&
+        areImmutableFieldsUnchanged(['sharerUid']);
+      allow delete: if isOwner(sharerUid);
+    }
+
+    // Pro Cloud Trusted Groups
+    match /pro_trusted_groups/{groupId} {
+      allow read: if isEntitledProUser() &&
+        (resource.data.ownerUid == request.auth.uid || request.auth.uid in resource.data.memberUids);
+      allow create: if isEntitledProUser() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        isValidTrustedGroup(request.resource.data, groupId, request.auth.uid);
+      allow update: if isEntitledProUser() &&
+        resource.data.ownerUid == request.auth.uid &&
+        isValidTrustedGroup(request.resource.data, groupId, resource.data.ownerUid) &&
+        areImmutableFieldsUnchanged(['groupId', 'ownerUid', 'createdAt']);
+      allow delete: if isEntitledProUser() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Global Pro Feature Activation Config (non-PII flags; mutated ONLY via Admin Cloud Functions)
+    match /pro_admin_config/{configId} {
+      allow read: if isAuthenticated() && configId == 'features';
+      allow write: if false;
+    }
+
+    // Immutable Admin Audit Log (readable ONLY by server-verified Admins; written ONLY by Cloud Functions)
+    match /pro_admin_audit/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

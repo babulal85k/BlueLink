@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - BlueLink Pro</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --accent: #38bdf8;
+            --accent-amber: #f59e0b;
+            --accent-green: #10b981;
+            --border: #334155;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 820px;
+            margin: 0 auto;
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+        .header {
+            text-align: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 24px;
+            margin-bottom: 32px;
+        }
+        .badge {
+            display: inline-block;
+            background-color: rgba(245, 158, 11, 0.15);
+            color: var(--accent-amber);
+            font-weight: 700;
+            font-size: 0.85rem;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            margin-bottom: 12px;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+        h1 {
+            font-size: 2rem;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+        .date {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+        h2 {
+            font-size: 1.3rem;
+            color: var(--accent);
+            margin: 28px 0 12px 0;
+        }
+        p, li {
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            font-size: 1rem;
+        }
+        ul {
+            padding-left: 24px;
+            margin-bottom: 16px;
+        }
+        strong {
+            color: var(--text-primary);
+        }
+        code {
+            color: var(--accent-green);
+            font-size: 0.92em;
+        }
+        .highlight-box {
+            background-color: rgba(56, 189, 248, 0.08);
+            border-left: 4px solid var(--accent);
+            padding: 16px;
+            border-radius: 0 8px 8px 0;
+            margin: 20px 0;
+        }
+        .deletion-box {
+            background-color: rgba(16, 185, 129, 0.08);
+            border-left: 4px solid var(--accent-green);
+            padding: 16px;
+            border-radius: 0 8px 8px 0;
+            margin: 20px 0;
+        }
+        .footer {
+            border-top: 1px solid var(--border);
+            padding-top: 24px;
+            margin-top: 36px;
+            text-align: center;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+        a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <span class="badge">BlueLink Pro • com.bluelink.voice.pro</span>
+            <h1>Privacy Policy for BlueLink Pro</h1>
+            <p class="date">Last updated: December 19, 2026</p>
+        </div>
+
+        <div class="highlight-box">
+            <strong>Offline-First + Encrypted Optional Cloud:</strong> BlueLink Pro works completely offline without signing in for Bluetooth voice/video calling, Push-to-Talk, multi-peer groups, encrypted chat, and offline <code>.mbtiles</code> maps. Cloud authentication and encrypted location storage are used <strong>only</strong> if you opt into Pro Global Track, People Tracking, or My Devices, and online street map tiles are fetched only when online in Street/Hybrid mode. We never display ads and never sell personal or location data.
+        </div>
+
+        <p><em>Looking for the 100% offline free edition? View the <a href="index.html">BlueLink Free Privacy Policy</a> (<code>com.bluelink.voice</code>).</em></p>
+
+        <h2>1. Overview</h2>
+        <p><strong>BlueLink Pro</strong> (<code>com.bluelink.voice.pro</code>) is developed and maintained by <strong>Babu Lal Mandal</strong> ("Developer"). This Privacy Policy explains what data is processed on Android phones and Wear OS companion devices when you use BlueLink Pro.</p>
+
+        <h2>2. Data Processed by Optional Online Pro Features</h2>
+        <ul>
+            <li><strong>Account &amp; Authentication (Firebase Auth &amp; Google Sign-In):</strong> If you sign in with Email/Password or Google Sign-In (Android Credential Manager), Firebase stores your UID, email address, display name, sign-in provider, and server-verified Pro entitlement claims. You can continue using offline Bluetooth features without signing in.</li>
+            <li><strong>Global Track, People Tracking &amp; My Devices (Cloud Firestore &amp; Cloud Functions):</strong> Coordinates, accuracy, timestamps, and Lost Mode last-known positions are encrypted on-device with <strong>AES-256-GCM</strong> before upload. People Tracking requires mutual Pro-to-Pro invitation approval and supports instant revocation. My Devices data is strictly isolated to your authenticated owner account.</li>
+            <li><strong>Optional Location History (OFF by default):</strong> Cloud location history is disabled by default and stored encrypted only when you explicitly turn it on. You may delete individual entries or all history anytime.</li>
+            <li><strong>Push Notifications (Firebase Cloud Messaging):</strong> An FCM device token is used strictly to deliver Lost Mode alerts, geofence alerts, and Global Track invitations.</li>
+            <li><strong>Integrity &amp; Entitlement Verification (Firebase App Check / Play Integrity):</strong> Play Integrity attestation and server-side entitlement checks protect backend endpoints from unauthorized use.</li>
+            <li><strong>Online Street &amp; Hybrid Maps (MapLibre Native):</strong> When online in Street or Hybrid mode, MapLibre fetches HTTPS tiles from the configured provider (default testing provider: OpenStreetMap <code>tile.openstreetmap.org</code> under the OSM Tile Usage Policy, or a user-configured hosted/self-hosted provider). Requests include standard HTTP metadata (IP address, tile coordinates, and identifying <code>User-Agent</code>). HTTP caching is respected, bulk downloading/prefetching from community servers is disabled, and offline mode stops online tile requests automatically.</li>
+        </ul>
+
+        <h2>3. Device Permissions</h2>
+        <ul>
+            <li><strong>Microphone (<code>RECORD_AUDIO</code>) &amp; Audio Settings (<code>MODIFY_AUDIO_SETTINGS</code>):</strong> Live Bluetooth voice/video calls, Push-to-Talk, groups, and chat video capture. Live call audio is never uploaded to servers.</li>
+            <li><strong>Camera (<code>CAMERA</code>):</strong> Peer-to-peer Bluetooth video calls and local encrypted chat media capture.</li>
+            <li><strong>Location (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>):</strong> Local GPS compass/radar, offline maps, Bluetooth Find Friends, and—only when enabled—encrypted Global Track.</li>
+            <li><strong>Bluetooth &amp; Nearby Devices (<code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_CONNECT</code>, <code>BLUETOOTH_ADVERTISE</code>):</strong> Direct peer discovery and RFCOMM/BLE links (<code>neverForLocation</code> declared on Android 12+).</li>
+            <li><strong>Internet &amp; Network State (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>):</strong> Exclusively for optional Pro cloud sign-in, Global Track, FCM alerts, App Check, and online map tiles.</li>
+            <li><strong>Foreground Services &amp; Notifications (<code>FOREGROUND_SERVICE_*</code>, <code>POST_NOTIFICATIONS</code>, <code>USE_FULL_SCREEN_INTENT</code>):</strong> Reliable active calls, Bluetooth links, live location sharing with visible controls, and incoming call alerts.</li>
+        </ul>
+
+        <h2>4. Encryption &amp; Data Security</h2>
+        <ul>
+            <li><strong>Peer-to-Peer Bluetooth:</strong> Ephemeral ECDH P-256 key exchange, AES-256-GCM authenticated encryption, 64-packet anti-replay filter, 6-digit SAS mutual verification, and session key zeroization.</li>
+            <li><strong>Cloud Storage:</strong> Client-side AES-256-GCM encryption for Global Track locations, TLS/HTTPS in transit, strict Firestore Security Rules, and server-side Cloud Functions authorization.</li>
+            <li><strong>No Ads / No Data Brokers:</strong> Zero advertising SDKs and zero selling or renting of user data.</li>
+        </ul>
+
+        <h2>5. Account &amp; Data Deletion</h2>
+        <div class="deletion-box">
+            <strong>Delete Your Account &amp; Cloud Data Anytime:</strong>
+            <ul>
+                <li><strong>In-App Deletion:</strong> Open <strong>BlueLink Pro</strong> &rarr; tap the <strong>Account</strong> button &rarr; <strong>Account Profile</strong> &rarr; <strong>Delete Account &amp; All Cloud Data</strong>. This permanently erases your Firestore profile, registered devices, shared locations, invites, grants, geofences, encrypted location history, and Firebase Authentication account.</li>
+                <li><strong>Email Deletion Request:</strong> Email <a href="mailto:madhukarbabulal5@gmail.com">madhukarbabulal5@gmail.com</a> from your account email with subject <em>"Delete BlueLink Pro Account"</em> and we will erase all associated cloud records within 7 days.</li>
+            </ul>
+        </div>
+
+        <h2>6. Children's Privacy</h2>
+        <p>BlueLink Pro is not directed to children under 13 (or the applicable age of digital consent in your region), and we do not knowingly collect personal information from children.</p>
+
+        <h2>7. Developer Contact</h2>
+        <p>
+            <strong>Developer:</strong> Babu Lal Mandal<br>
+            <strong>Email:</strong> <a href="mailto:madhukarbabulal5@gmail.com">madhukarbabulal5@gmail.com</a><br>
+            <strong>GitHub:</strong> <a href="https://github.com/babulal85k/BlueLink" target="_blank" rel="noopener">https://github.com/babulal85k/BlueLink</a><br>
+            <strong>Markdown Policy:</strong> <a href="https://github.com/babulal85k/BlueLink/blob/main/PRIVACY_POLICY_PRO.md" target="_blank" rel="noopener">PRIVACY_POLICY_PRO.md</a>
+        </p>
+
+        <div class="footer">
+            &copy; 2026 Babu Lal Mandal. All rights reserved.
+        </div>
+    </div>
+</body>
+</html>

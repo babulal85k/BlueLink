@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "377907096209",
+    "project_id": "bluelink-pro",
+    "storage_bucket": "bluelink-pro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:377907096209:android:9caaacc50074d35881ed30",
+        "android_client_info": {
+          "package_name": "com.bluelink.voice.pro"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAngylJDMN-zuxH1dbvp8SAWtc_wJwlpEk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

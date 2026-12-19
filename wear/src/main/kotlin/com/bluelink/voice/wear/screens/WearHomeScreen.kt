@@ -46,12 +46,19 @@ import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
+import androidx.compose.ui.platform.LocalContext
 import com.bluelink.voice.calling.CallMode
+import com.bluelink.voice.common.BlueLinkAppProvider
 import com.bluelink.voice.common.BluetoothConnectionState
+import com.bluelink.voice.common.BluetoothDeviceModel
 import com.bluelink.voice.find.FindViewModel
+import com.bluelink.voice.pro.wear.WearProSyncPayload
+import com.bluelink.voice.security.AuthorizedDevice
 import com.bluelink.voice.ui.viewmodel.VoiceCallViewModel
+import com.bluelink.voice.wear.WearEditionConfig
 import com.bluelink.voice.wear.theme.BlueLinkWearTheme
 import com.bluelink.voice.wear.viewmodel.WearChatViewModel
+import com.bluelink.voice.wear.wearProQuickSection
 
 @Composable
 fun WearHomeScreen(
@@ -75,8 +82,17 @@ fun WearHomeScreen(
     val hasPermissions by viewModel.hasPermissions.collectAsStateWithLifecycle()
     val callMode by viewModel.callMode.collectAsStateWithLifecycle()
     val isVerified by viewModel.isDeviceVerified.collectAsStateWithLifecycle()
+    val verifiedDevices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
     val findState by findViewModel.uiState.collectAsStateWithLifecycle()
     val unreadChatCount by chatViewModel.totalUnreadCount.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val proServices = (context.applicationContext as? BlueLinkAppProvider)?.proServices
+    val syncedPayload: WearProSyncPayload? = if (proServices != null) {
+        val synced by proServices.syncedWearPayload.collectAsStateWithLifecycle()
+        synced
+    } else {
+        null
+    }
 
     WearHomeContent(
         isBluetoothEnabled = isBluetoothEnabled,
@@ -90,6 +106,17 @@ fun WearHomeScreen(
         isFindSharingActive = findState.isSharingActive,
         findDistanceFormatted = findState.distanceFormatted,
         unreadChatCount = unreadChatCount,
+        verifiedDevices = verifiedDevices,
+        syncedPayload = syncedPayload,
+        onQuickCallConnected = {
+            (connectionState as? BluetoothConnectionState.Connected)?.device?.let { viewModel.startCall(it) }
+        },
+        onQuickPingConnected = {
+            findViewModel.pingTrustedPeerDevice()
+        },
+        onConnectShortcut = { address, name ->
+            viewModel.connectDevice(BluetoothDeviceModel(name = name, address = address, isBonded = true))
+        },
         onRequestPermissions = onRequestPermissions,
         onScanClick = {
             if (!hasPermissions) {
@@ -122,6 +149,11 @@ fun WearHomeContent(
     isFindSharingActive: Boolean,
     findDistanceFormatted: String,
     unreadChatCount: Int,
+    verifiedDevices: List<AuthorizedDevice> = emptyList(),
+    syncedPayload: WearProSyncPayload? = null,
+    onQuickCallConnected: () -> Unit = {},
+    onQuickPingConnected: () -> Unit = {},
+    onConnectShortcut: (address: String, name: String) -> Unit = { _, _ -> },
     onRequestPermissions: () -> Unit,
     onScanClick: () -> Unit,
     onMakeVisible: () -> Unit,
@@ -174,12 +206,23 @@ fun WearHomeContent(
                     transformation = SurfaceTransformation(transformationSpec)
                 ) {
                     Text(
-                        text = "BlueLink",
+                        text = WearEditionConfig.DISPLAY_NAME,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            wearProQuickSection(
+                transformationSpec = transformationSpec,
+                connectionState = connectionState,
+                isVerified = isVerified,
+                verifiedDevices = verifiedDevices,
+                syncedPayload = syncedPayload,
+                onQuickCallConnected = onQuickCallConnected,
+                onQuickPingConnected = onQuickPingConnected,
+                onConnectShortcut = onConnectShortcut
+            )
 
             if (!hasPermissions) {
                 item {

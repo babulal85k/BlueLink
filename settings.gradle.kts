@@ -32,6 +32,17 @@ plugins {
 
 rootProject.name = "BlueLink"
 
+// Shared reusable offline core modules (strictly zero Firebase dependencies)
+include(":core:common")
+include(":core:security")
+include(":core:protocol")
+include(":core:bluetooth")
+include(":core:calling")
+include(":core:maps")
 include(":core")
-include(":app")
-include(":wear")
+include(":core:ui")
+
+// Independently distributable applications
+include(":app")   // BlueLink Free (com.bluelink.voice — 100% offline)
+include(":pro")   // BlueLink Pro  (com.bluelink.voice.pro — offline + online Global Track)
+include(":wear")  // BlueLink Wear OS

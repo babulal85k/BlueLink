@@ -5,10 +5,13 @@ import com.bluelink.voice.bluetooth.BluetoothController
 import com.bluelink.voice.bluetooth.ProtocolMessage
 import com.bluelink.voice.common.BluetoothConnectionState
 import com.bluelink.voice.common.BluetoothDeviceModel
+import com.bluelink.voice.security.ActiveSecureSessionState
 import com.bluelink.voice.security.AuthorizedDeviceStorage
 import com.bluelink.voice.security.DeviceIdentity
 import com.bluelink.voice.security.KeyExchange
 import com.bluelink.voice.security.LocationPacketKind
+import com.bluelink.voice.security.PeerIdentityVerifier
+import com.bluelink.voice.security.PeerVerificationStatus
 import com.bluelink.voice.security.SecureLocationPacket
 import com.bluelink.voice.security.SessionCipher
 import com.bluelink.voice.security.VerificationFingerprint
@@ -292,17 +295,17 @@ class LocationExchange(
     private val TAG = "LocationExchange"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    val identityVerifier = PeerIdentityVerifier(deviceIdentity, authorizedStorage)
+
     private val _consentState = MutableStateFlow<SharingConsentState>(SharingConsentState.Idle)
     val consentState: StateFlow<SharingConsentState> = _consentState.asStateFlow()
 
     private val _isEncryptedSessionReady = MutableStateFlow(false)
     val isEncryptedSessionReady: StateFlow<Boolean> = _isEncryptedSessionReady.asStateFlow()
 
-    private val _isPeerAuthorized = MutableStateFlow(false)
-    val isPeerAuthorized: StateFlow<Boolean> = _isPeerAuthorized.asStateFlow()
-
-    private val _verificationFingerprint = MutableStateFlow<VerificationFingerprint?>(null)
-    val verificationFingerprint: StateFlow<VerificationFingerprint?> = _verificationFingerprint.asStateFlow()
+    val isPeerAuthorized: StateFlow<Boolean> = identityVerifier.isPeerAuthorized
+    val verificationFingerprint: StateFlow<VerificationFingerprint?> = identityVerifier.verificationFingerprint
+    val activeSessionState: StateFlow<ActiveSecureSessionState> = identityVerifier.activeSessionState
 
     private val _lastCommunicationTimeMs = MutableStateFlow<Long?>(null)
     val lastCommunicationTimeMs: StateFlow<Long?> = _lastCommunicationTimeMs.asStateFlow()
@@ -325,6 +328,9 @@ class LocationExchange(
     private val _incomingChatPayloads = MutableSharedFlow<IncomingEncryptedPayload>(extraBufferCapacity = 256)
     val incomingChatPayloads: SharedFlow<IncomingEncryptedPayload> = _incomingChatPayloads.asSharedFlow()
 
+    private val _incomingWearProSync = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
+    val incomingWearProSync: SharedFlow<ByteArray> = _incomingWearProSync.asSharedFlow()
+
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
@@ -334,8 +340,6 @@ class LocationExchange(
     private var sessionCipher: SessionCipher? = null
     @Volatile
     private var sessionId: Long = 0L
-    @Volatile
-    private var pendingRemoteIdentityKey: ByteArray? = null
     @Volatile
     private var connectedDevice: BluetoothDeviceModel? = null
     @Volatile
@@ -369,6 +373,12 @@ class LocationExchange(
                 handleProtocolMessage(message)
             }
         }
+
+        scope.launch {
+            authorizedStorage.authorizedDevices.collect {
+                refreshAuthorizationState()
+            }
+        }
     }
 
     @Synchronized
@@ -378,17 +388,17 @@ class LocationExchange(
                 sessionCipher != null
         connectedDevice = device
         _lastCommunicationTimeMs.value = System.currentTimeMillis()
-        _isPeerAuthorized.value = authorizedStorage.isDeviceAuthorized(device.address)
-        updateMutualTrust()
 
         if (!alreadyEstablishedForPeer) {
             resetSecuritySession()
+            identityVerifier.onPeerConnected(device)
             handshakePeerAddress = device.address
             val isInitiator = bluetoothController.isOutgoingConnectionActive
             if (isInitiator) {
                 initiateHandshake()
             }
         }
+        updateMutualTrust()
     }
 
     @Synchronized
@@ -397,6 +407,7 @@ class LocationExchange(
         handshakePeerAddress = null
         userManuallyStoppedSharing = false
         resetSecuritySession()
+        identityVerifier.onPeerDisconnected()
         _consentState.value = SharingConsentState.Idle
         locationTracker.clearTemporaryData()
     }
@@ -417,22 +428,43 @@ class LocationExchange(
     }
 
     @Synchronized
-    fun approveCurrentPeer(device: BluetoothDeviceModel) {
-        val idKey = pendingRemoteIdentityKey ?: device.address.toByteArray(Charsets.UTF_8)
-        authorizedStorage.saveAuthorizedDevice(
-            address = device.address,
-            name = device.name,
-            publicKeyBytes = idKey,
-            isVerified = true
-        )
-        _isPeerAuthorized.value = true
+    fun approveCurrentPeer(device: BluetoothDeviceModel): Boolean {
+        val confirmed = identityVerifier.confirmSasVerification(device)
+        if (!confirmed) {
+            if (connectedDevice != null && sessionCipher == null) {
+                initiateHandshake()
+            }
+            emitEvent("Waiting for ECDH P-256 handshake to complete before SAS verification")
+            return false
+        }
+        updateMutualTrust()
+        return true
+    }
+
+    @Synchronized
+    fun rejectCurrentPeerSas(reason: String = "6-digit SAS codes did not match. Device was not trusted."): Boolean {
+        val rejected = identityVerifier.rejectSasVerification(reason)
+        if (rejected) {
+            declineOrStopSharing(notifyRemote = true, reason = "SAS verification rejected", isUserStop = true)
+            updateMutualTrust()
+            emitEvent(reason)
+        }
+        return rejected
+    }
+
+    @Synchronized
+    fun revokeDeviceTrust(address: String) {
+        val isCurrentPeer = connectedDevice?.address.equals(address, ignoreCase = true)
+        identityVerifier.revokeTrust(address)
+        if (isCurrentPeer) {
+            declineOrStopSharing(notifyRemote = true, reason = "Trust revoked", isUserStop = true)
+        }
         updateMutualTrust()
     }
 
     @Synchronized
     fun refreshAuthorizationState() {
-        val device = connectedDevice
-        _isPeerAuthorized.value = device != null && authorizedStorage.isDeviceAuthorized(device.address)
+        identityVerifier.refreshFromStorage()
         updateMutualTrust()
     }
 
@@ -456,7 +488,7 @@ class LocationExchange(
             userManuallyStoppedSharing = false
         }
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             if (!isAuto) emitEvent("Device is not verified/authorized. Verify fingerprint first.")
             return false
         }
@@ -484,7 +516,7 @@ class LocationExchange(
         val incoming = _consentState.value as? SharingConsentState.IncomingRequest ?: return false
         userManuallyStoppedSharing = false
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             emitEvent("Cannot share location with an unauthorized device")
             return false
         }
@@ -530,7 +562,7 @@ class LocationExchange(
 
     fun sendLocalLocation(snapshot: LocationSnapshot): Boolean {
         if (_consentState.value !is SharingConsentState.Active) return false
-        if (!_isPeerAuthorized.value) return false
+        if (!isPeerAuthorized.value) return false
         val cipher = sessionCipher ?: return false
 
         val payloadBytes = LocationPayload.fromSnapshot(
@@ -550,7 +582,7 @@ class LocationExchange(
 
     fun requestRemoteRefresh(): Boolean {
         if (_consentState.value !is SharingConsentState.Active) return false
-        if (!_isPeerAuthorized.value) return false
+        if (!isPeerAuthorized.value) return false
         val cipher = sessionCipher ?: return false
         val envelope = SecureLocationPacket.encryptEnvelope(
             cipher = cipher,
@@ -562,7 +594,7 @@ class LocationExchange(
     }
 
     fun sendBleSessionToken(tokenBytes: ByteArray): Boolean {
-        if (!_isPeerAuthorized.value) return false
+        if (!isPeerAuthorized.value) return false
         val cipher = sessionCipher ?: return false
         val envelope = SecureLocationPacket.encryptEnvelope(
             cipher = cipher,
@@ -586,7 +618,7 @@ class LocationExchange(
     }
 
     fun sendRingAlert(reason: String = "Find device ping"): Boolean {
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             emitEvent("Verify and trust this device before sending a finder ring alert")
             return false
         }
@@ -624,6 +656,18 @@ class LocationExchange(
         return bluetoothController.sendMessage(msg)
     }
 
+    fun sendWearProSync(plaintext: ByteArray): Boolean {
+        if (!_isEncryptedSessionReady.value) return false
+        val cipher = sessionCipher ?: return false
+        val envelope = SecureLocationPacket.encryptEnvelope(
+            cipher = cipher,
+            sessionId = sessionId,
+            kind = LocationPacketKind.WEAR_PRO_SYNC,
+            plaintext = plaintext
+        )
+        return bluetoothController.sendMessage(ProtocolMessage.ProWearSync(envelope))
+    }
+
     private suspend fun handleProtocolMessage(message: ProtocolMessage) {
         _lastCommunicationTimeMs.value = System.currentTimeMillis()
         when (message) {
@@ -641,7 +685,23 @@ class LocationExchange(
             is ProtocolMessage.ChatMediaMeta -> handleChatEnvelope(LocationPacketKind.CHAT_MEDIA_META, message.encryptedEnvelope)
             is ProtocolMessage.ChatMediaChunk -> handleChatEnvelope(LocationPacketKind.CHAT_MEDIA_CHUNK, message.encryptedEnvelope)
             is ProtocolMessage.ChatMediaAck -> handleChatEnvelope(LocationPacketKind.CHAT_MEDIA_ACK, message.encryptedEnvelope)
+            is ProtocolMessage.ProWearSync -> handleWearProSync(message.encryptedEnvelope)
             else -> {}
+        }
+    }
+
+    private suspend fun handleWearProSync(envelope: ByteArray) {
+        val cipher = sessionCipher ?: return
+        try {
+            val decrypted = SecureLocationPacket.decryptEnvelope(
+                cipher = cipher,
+                expectedSessionId = sessionId,
+                expectedKind = LocationPacketKind.WEAR_PRO_SYNC,
+                envelopeBytes = envelope
+            )
+            _incomingWearProSync.emit(decrypted.payload)
+        } catch (e: Exception) {
+            Log.w(TAG, "Rejected invalid PRO_WEAR_SYNC packet: ${e.message}")
         }
     }
 
@@ -655,7 +715,8 @@ class LocationExchange(
                     connectedDevice = conn.device
                 }
             }
-            handshakePeerAddress = connectedDevice?.address
+            val peerDevice = connectedDevice ?: return
+            handshakePeerAddress = peerDevice.address
 
             val buf = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
             val remoteSid = buf.long
@@ -670,13 +731,20 @@ class LocationExchange(
             val keys = kx.completeKeyExchange(remoteEphPub)
             sessionCipher?.close()
             sessionCipher = SessionCipher(keys)
-            pendingRemoteIdentityKey = remoteIdPub
-            _verificationFingerprint.value = deviceIdentity.computeVerificationFingerprint(remoteIdPub)
             _isEncryptedSessionReady.value = true
+
+            val verificationStatus = identityVerifier.onHandshakeCompleted(
+                device = peerDevice,
+                remoteIdentityPublicKey = remoteIdPub,
+                encryptedSessionReady = true
+            )
 
             val responseBundle = SecureLocationPacket.encodeKeyBundle(kx.localPublicKeyBytes, deviceIdentity.encodedPublicKey)
             bluetoothController.sendMessage(ProtocolMessage.AuthResponse(responseBundle))
-            refreshAuthorizationState()
+            if (verificationStatus == PeerVerificationStatus.IDENTITY_CHANGED) {
+                emitEvent("Security alert: ${peerDevice.name}'s identity key changed. Re-verify 6-digit SAS.")
+            }
+            updateMutualTrust()
         } catch (e: Exception) {
             Log.e(TAG, "AuthChallenge handling failed", e)
             resetSecuritySession()
@@ -688,15 +756,27 @@ class LocationExchange(
         val kx = keyExchange ?: return
         if (!kx.isInitiator) return
         try {
+            val peerDevice = connectedDevice
+                ?: (bluetoothController.connectionState.value as? BluetoothConnectionState.Connected)?.device
+                ?: return
+            connectedDevice = peerDevice
+
             val (remoteEphPub, remoteIdPub) = SecureLocationPacket.decodeKeyBundle(payload) ?: return
             val keys = kx.completeKeyExchange(remoteEphPub)
             sessionCipher?.close()
             sessionCipher = SessionCipher(keys)
-            pendingRemoteIdentityKey = remoteIdPub
-            _verificationFingerprint.value = deviceIdentity.computeVerificationFingerprint(remoteIdPub)
             _isEncryptedSessionReady.value = true
+
+            val verificationStatus = identityVerifier.onHandshakeCompleted(
+                device = peerDevice,
+                remoteIdentityPublicKey = remoteIdPub,
+                encryptedSessionReady = true
+            )
             bluetoothController.sendMessage(ProtocolMessage.SessionReady)
-            refreshAuthorizationState()
+            if (verificationStatus == PeerVerificationStatus.IDENTITY_CHANGED) {
+                emitEvent("Security alert: ${peerDevice.name}'s identity key changed. Re-verify 6-digit SAS.")
+            }
+            updateMutualTrust()
         } catch (e: Exception) {
             Log.e(TAG, "AuthResponse handling failed", e)
             resetSecuritySession()
@@ -706,7 +786,7 @@ class LocationExchange(
     private fun handleShareRequest(envelope: ByteArray) {
         val device = connectedDevice ?: return
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             Log.w(TAG, "Blocked location share request from unauthorized device ${device.address}")
             emitEvent("Blocked location request from unverified device ${device.name}")
             return
@@ -749,7 +829,7 @@ class LocationExchange(
     private fun handleShareAccept(envelope: ByteArray) {
         val device = connectedDevice ?: return
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) return
+        if (!isPeerAuthorized.value) return
         val cipher = sessionCipher ?: return
         try {
             SecureLocationPacket.decryptEnvelope(
@@ -785,7 +865,7 @@ class LocationExchange(
 
     private fun handleLocationUpdate(envelope: ByteArray) {
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             Log.w(TAG, "Dropped location update from unauthorized device")
             return
         }
@@ -813,7 +893,7 @@ class LocationExchange(
     }
 
     private fun handleRefreshRequest(envelope: ByteArray) {
-        if (!_isPeerAuthorized.value || _consentState.value !is SharingConsentState.Active) return
+        if (!isPeerAuthorized.value || _consentState.value !is SharingConsentState.Active) return
         val cipher = sessionCipher ?: return
         try {
             SecureLocationPacket.decryptEnvelope(
@@ -829,7 +909,7 @@ class LocationExchange(
     }
 
     private fun handleBleToken(envelope: ByteArray) {
-        if (!_isPeerAuthorized.value) return
+        if (!isPeerAuthorized.value) return
         val cipher = sessionCipher ?: return
         try {
             val decrypted = SecureLocationPacket.decryptEnvelope(
@@ -857,6 +937,7 @@ class LocationExchange(
             )
             val info = DeviceInfoPayload.decode(decrypted.payload) ?: return
             _peerDeviceInfo.value = info
+            identityVerifier.onPeerDeviceModelReceived(info.deviceName)
             updateMutualTrust()
         } catch (e: Exception) {
             Log.w(TAG, "Rejected invalid DEVICE_INFO: ${e.message}")
@@ -865,7 +946,7 @@ class LocationExchange(
 
     private fun handleRingAlert(envelope: ByteArray) {
         refreshAuthorizationState()
-        if (!_isPeerAuthorized.value) {
+        if (!isPeerAuthorized.value) {
             Log.w(TAG, "Blocked RING_ALERT from unauthorized device")
             return
         }
@@ -911,7 +992,7 @@ class LocationExchange(
     private fun updateMutualTrust() {
         val info = _peerDeviceInfo.value
         _isMutuallyTrusted.value = _isEncryptedSessionReady.value &&
-            _isPeerAuthorized.value &&
+            isPeerAuthorized.value &&
             (info?.peerTrustsUs == true)
     }
 
@@ -921,8 +1002,6 @@ class LocationExchange(
         sessionCipher = null
         keyExchange = null
         sessionId = 0L
-        pendingRemoteIdentityKey = null
-        _verificationFingerprint.value = null
         _isEncryptedSessionReady.value = false
         _peerDeviceInfo.value = null
         _isMutuallyTrusted.value = false
